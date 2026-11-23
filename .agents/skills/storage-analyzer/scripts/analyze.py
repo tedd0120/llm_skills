@@ -298,8 +298,8 @@ REVIEW_ITEMS = [
     ('desktop', '桌面', '桌面文件。', '把大文件移到其他磁盘。'),
     ('videos', '视频', '个人视频。', '移到其他磁盘或网盘。'),
     ('pictures', '图片', '个人图片。', '移到其他磁盘或网盘。'),
-    ('.git', '用户目录下的 Git 仓库', '用户主目录本身是一个 Git 仓库，.git 保存了它的全部历史。常见于误在主目录执行 git init。',
-     '在主目录执行 git status 确认用途。不需要版本管理时，可在资源管理器中删除 .git 文件夹（只删版本历史，不影响其他文件）。'),
+    ('.git', '用户主目录的 Git 元数据（.git）', '这是用户主目录中的 .git 目录，保存 Git 对象和版本管理信息。该目录可能具有隐藏属性。',
+     '点击打开位置，或将下方完整路径粘贴到资源管理器地址栏。先确认仓库用途及历史是否需要保留；删除此目录会丢失本地版本历史。'),
     ('.rustup\\toolchains', 'Rust 工具链', '每个工具链约 0.5–1 GB。', '执行 rustup toolchain list 查看，再用 rustup toolchain uninstall <名称> 卸载不用的版本。'),
     ('appdata\\roaming\\npm\\node_modules', '全局 npm 包', '通过 npm install -g 安装的命令行工具。', '执行 npm ls -g --depth=0 查看，用 npm uninstall -g <包名> 卸载不用的工具。'),
     ('.vscode\\extensions', 'VS Code 扩展', '已安装的编辑器扩展。', '在 VS Code 扩展面板卸载不用的扩展。'),
@@ -453,7 +453,7 @@ def system_cards(size, parts, meta):
                           explain='物理内存不够时使用的磁盘空间，由系统自动管理大小。',
                           impact=(f'可以把虚拟内存移到 {others[0]["drive"]}：在“虚拟内存”设置中给 {others[0]["drive"]} 设为“系统管理的大小”，'
                                   f'再把 C: 设为“无分页文件”或较小的固定值，重启后生效。') if others else '保持系统管理，不建议手动删除。',
-                          actions=[dict(id='virtual-memory', label='打开性能选项')]))
+                          actions=[dict(id='virtual-memory', label='打开性能选项（高级 → 虚拟内存 → 更改）')]))
     if size['storeapps']:
         cards.append(dict(id='storeapps', title='Microsoft Store 应用', size=size['storeapps'], reclaim=False,
                           explain='Store 和系统预装应用的程序包。', impact='在“已安装的应用”里卸载不用的应用。直接删除文件夹会损坏系统。',

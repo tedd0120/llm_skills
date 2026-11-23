@@ -4,37 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>磁盘空间清理</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap">
 <style>
 :root{
-  --bg:#f3f4f1;--surface:#fff;--surface-2:#f7f8f5;--line:#e2e5de;--line-2:#cfd4cb;
-  --ink:#18201c;--ink-2:#47524c;--ink-3:#77827c;
-  --accent:#1c7451;--accent-hover:#155c40;--accent-ink:#fff;--accent-soft:#e1f1e8;
-  --amber:#a86a12;--amber-bar:#e3a33b;--amber-soft:#faf0db;
-  --violet:#5b4bc4;--violet-bar:#8577e0;--violet-soft:#ecebfb;
-  --danger:#b93a26;--danger-soft:#fbe6e1;
-  --used:#c6ccc3;--track:#e9ece6;
-  --shadow:0 1px 2px rgba(18,28,22,.05),0 6px 20px rgba(18,28,22,.05);
-  --radius:14px;--mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  --bg:#f4f6f8;--surface:#ffffff;--surface-2:var(--bg);--line:#e2e7ed;--soft:#edf0f4;--line-2:var(--line);
+  --ink:#18212c;--ink-2:#4a5868;--ink-3:#8794a3;
+  --accent:#2d5fa8;--accent-2:#6f93cc;--accent-3:#b9cbe8;--accent-4:#e8eef8;
+  --accent-hover:color-mix(in srgb,var(--accent) 85%,var(--ink));--accent-ink:var(--surface);--accent-soft:var(--accent-4);
+  --p1:#b7791f;--p1bg:#fdf6e3;--amber:var(--p1);--amber-bar:var(--p1);--amber-soft:var(--p1bg);
+  --violet:var(--accent);--violet-bar:var(--accent-3);--violet-soft:var(--accent-4);
+  --alert:#c2452d;--danger:var(--alert);--danger-soft:color-mix(in srgb,var(--alert) 9%,var(--surface));
+  --used:var(--line);--track:var(--soft);
+  --shadow:0 1px 2px rgba(24,45,80,.04);--pop-shadow:0 2px 6px rgba(24,45,80,.08),0 18px 48px -12px rgba(24,45,80,.28);
+  --r-lg:18px;--r-md:10px;--r-sm:6px;--radius:var(--r-lg);
+  --font:"Geist","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
   color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
-  --bg:#111513;--surface:#191e1b;--surface-2:#1f2521;--line:#2a312d;--line-2:#39423c;
-  --ink:#e6ebe8;--ink-2:#b2bcb6;--ink-3:#838e88;
-  --accent:#3bb07b;--accent-hover:#4cc58d;--accent-ink:#06150e;--accent-soft:#183427;
-  --amber:#e2ab52;--amber-bar:#d39a3e;--amber-soft:#35291a;
-  --violet:#a497f2;--violet-bar:#8a7de6;--violet-soft:#27233f;
-  --danger:#f08a76;--danger-soft:#3a1f1a;
-  --used:#3b443e;--track:#242b27;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);color-scheme:dark}}
 *{box-sizing:border-box}
-html{font-size:15px}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
-main{max-width:1180px;margin:0 auto;padding:28px 24px 140px}
-h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em}
+html{font-size:15px;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.7;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+main{max-width:1120px;margin:0 auto;padding:48px 16px 120px}
+h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+p{text-wrap:pretty}
 button{font:inherit;color:inherit}
 a{color:var(--accent)}
 .num{font-variant-numeric:tabular-nums}
-.mono{font-family:var(--mono);font-size:12px;color:var(--ink-3);word-break:break-all}
-.muted{color:var(--ink-3)}
+.mono{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);word-break:break-all}
+.muted{color:var(--ink-2)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 
@@ -53,21 +49,22 @@ a{color:var(--accent)}
 .shield{font-size:11px;color:var(--ink-3);font-weight:500}
 
 /* header */
-.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px}
-.top h1{font-size:24px}
-.top .meta{font-size:13px;color:var(--ink-3);margin-top:2px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:32px}
+.top h1{font-size:clamp(30px,4.6vw,44px);font-weight:700;line-height:1.15;letter-spacing:-.02em}
+.top .meta{font-size:13px;color:var(--ink-2);margin-bottom:10px}
 .service-controls{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
-.conn{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 12px;white-space:nowrap}
+.conn{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);white-space:nowrap}
 .conn i{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
 .conn.on i{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .conn.off i{background:var(--amber-bar)}
 
 /* hero */
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card{background:var(--surface);border:0;border-radius:var(--radius);box-shadow:var(--shadow)}
 .hero{padding:24px 26px}
 .hero-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
-.hero-nums .k{font-size:13px;color:var(--ink-3)}
-.hero-nums .v{font-size:34px;font-weight:650;letter-spacing:-.02em;line-height:1.2;margin-top:2px}
+.hero-nums>div+div{border-left:1px solid var(--line);padding-left:24px}
+.hero-nums .k{font-size:13px;color:var(--ink-2)}
+.hero-nums .v{font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:8px 0}
 .hero-nums .v small{font-size:15px;font-weight:500;color:var(--ink-3);letter-spacing:0;margin-left:4px}
 .hero-nums .s{font-size:13px;color:var(--ink-2);margin-top:2px}
 .delta{display:inline-block;font-size:12px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:1px 9px;margin-left:6px;vertical-align:4px}
@@ -82,12 +79,11 @@ a{color:var(--accent)}
 .legend .free{background:var(--track);box-shadow:inset 0 0 0 1px var(--line-2)}
 
 /* quick actions */
-.section-title{display:flex;align-items:baseline;gap:10px;margin:30px 0 12px}
-.section-title h2{font-size:17px}
-.section-title p{margin:0;font-size:13px;color:var(--ink-3)}
+.section-title{display:flex;align-items:baseline;gap:16px;margin:40px 0 20px;flex-wrap:wrap}
+.section-title h2{font-size:22px;line-height:1.3}
+.section-title p{margin:0;font-size:12.5px;color:var(--ink-2)}
 .quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.qa{padding:16px 18px;display:flex;flex-direction:column;gap:6px}
-.qa .rank{font-size:12px;color:var(--ink-3);font-weight:600}
+.qa{padding:20px;display:flex;flex-direction:column;gap:8px}
 .qa h3{font-size:15px}
 .qa .size{font-size:24px;font-weight:650;letter-spacing:-.01em}
 .qa .c-safe{color:var(--accent)}.qa .c-sys{color:var(--violet)}.qa .c-review{color:var(--amber)}
@@ -95,10 +91,12 @@ a{color:var(--accent)}
 .qa .btn{align-self:flex-start;margin-top:6px}
 
 /* tabs */
-.tabs{position:sticky;top:0;z-index:5;display:flex;gap:4px;margin:30px -24px 18px;padding:10px 24px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);overflow-x:auto}
-.tab{border:0;background:transparent;padding:7px 14px;border-radius:9px;cursor:pointer;color:var(--ink-2);font-size:14px;white-space:nowrap}
+.tabs{position:sticky;top:0;z-index:10;display:flex;gap:4px;margin:0;padding:10px max(16px,calc((100% - 1088px)/2));min-height:56px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tab{border:0;background:transparent;padding:6px 14px;border-radius:var(--r-sm);cursor:pointer;color:var(--ink-2);font-size:13.5px;white-space:nowrap}
 .tab:hover{background:var(--surface)}
-.tab[aria-selected=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+.tab[aria-selected=true]{background:var(--accent-4);color:var(--accent);font-weight:600}
+[data-panel]{padding-top:0;margin-top:0}
+[data-panel=clean] .toolbar{margin-top:32px}
 .tab .count{font-size:12px;color:var(--ink-3);margin-left:4px;font-weight:500}
 [hidden]{display:none!important}
 
@@ -156,14 +154,15 @@ details.more summary{cursor:pointer;color:var(--ink-2);font-size:13px;margin-top
 .ck:disabled{opacity:.4;cursor:not-allowed}
 
 /* system cards */
-.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px;align-items:start}
-.sys{padding:18px 20px;display:flex;flex-direction:column;gap:8px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.sys{padding:28px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .sys-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .sys-head h3{font-size:15px}
 .sys-size{font-size:20px;font-weight:650;white-space:nowrap}
 .sys p{margin:0;font-size:13.5px;color:var(--ink-2)}
 .sys .impact{background:var(--surface-2);border-radius:9px;padding:9px 12px;font-size:13px}
-.sys .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.sys .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;align-items:center}
+.sys .acts .btn{white-space:normal;text-align:left}
 .cmd{display:flex;align-items:center;gap:8px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 10px}
 .cmd code{flex:1;font-family:var(--mono);font-size:12px;overflow-x:auto;white-space:nowrap}
 .kv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:12.5px}
@@ -219,34 +218,63 @@ dialog::backdrop{background:rgba(10,16,13,.45)}
 .note{font-size:13px;color:var(--ink-2);background:var(--surface-2);border-radius:10px;padding:10px 12px;margin:10px 0 0}
 .toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:40;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:14px;box-shadow:var(--shadow)}
 .empty{padding:28px;text-align:center;color:var(--ink-3)}
-footer{margin-top:28px;font-size:12.5px;color:var(--ink-3)}
+footer{margin-top:40px;font-size:12.5px;color:var(--ink-2)}
+.popbtn{display:inline-flex;align-items:center;gap:8px;border:0;background:var(--accent-4);color:var(--accent);border-radius:var(--r-sm);padding:6px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.popbtn::after{content:"";width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin-top:-3px}
+.popbtn[aria-expanded=true]::after{transform:rotate(225deg);margin-top:3px}
+.pop{position:fixed;inset:auto;margin:0;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);box-shadow:var(--pop-shadow);z-index:30}
+.pop-head{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.pop h2{font-size:18px;line-height:1.4}
+.pop .close{border:0;background:var(--soft);width:28px;height:28px;flex:none;border-radius:var(--r-sm);cursor:pointer;font-size:20px;line-height:1}
+.guide-steps{list-style:none;counter-reset:step;padding:0;margin:16px 0}
+.guide-steps li{counter-increment:step;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;position:relative;padding-bottom:18px;font-size:13.5px;color:var(--ink-2)}
+.guide-steps li::before{content:counter(step,decimal-leading-zero);width:28px;height:28px;display:grid;place-items:center;background:var(--accent-4);color:var(--accent);border-radius:50%;font-size:11px;font-weight:600;z-index:1}
+.guide-steps li:not(:last-child)::after{content:"";position:absolute;top:28px;bottom:0;left:13px;width:1px;background:var(--line)}
+.guide-steps li:last-child{padding-bottom:0}
+.guide-steps b{display:block;color:var(--ink);font-weight:600;margin-bottom:3px}
+.guide-steps p{margin:0}
+.guide-impact{font-size:12.5px;line-height:1.7;color:var(--ink-2);background:var(--bg);padding:12px;border-radius:var(--r-md)}
+.pop .cmd{margin-top:8px}.pop .cmd code{white-space:normal;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:no-preference){.popbtn::after{transition:transform .2s}.pop:popover-open{animation:appear .2s ease-out}@keyframes appear{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}}
 @media (max-width:760px){
-  main{padding:18px 16px 150px}
-  .hero-nums{grid-template-columns:1fr 1fr}.hero-nums>div:last-child{grid-column:1/-1}
+  main{padding:32px 16px 150px}
+  .hero-nums{grid-template-columns:1fr}.hero-nums>div+div{border-left:0;border-top:1px solid var(--line);padding:16px 0 0}
   .hero{padding:18px}.hero-nums{gap:16px}.hero-nums .v{font-size:23px;white-space:nowrap}.hero-nums .v small{font-size:13px}
-  .tabs{margin:24px -16px 14px;padding:8px 16px}
+  .tabs{padding:10px 16px}
   .row-head{grid-template-columns:auto minmax(0,1fr) auto;padding:11px 14px}
   .row-head .chev{display:none}
   .row-body{padding:2px 14px 14px 14px}
   .tree-row{grid-template-columns:20px minmax(0,1fr) 70px auto;padding:8px 12px}
   .tree-row .mini,.tree-row .pct{display:none}
   .grid2{grid-template-columns:1fr}
+  .sys{padding:20px 16px}
   .actionbar{flex-wrap:wrap}
   .top{flex-direction:column}
+  .top{align-items:flex-start}.search{min-width:0;width:100%}.search input{min-width:0}.sys-head{flex-wrap:wrap}
+  .pop{left:16px!important;right:16px;top:auto!important;bottom:16px;width:auto}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{.tabs,.service-controls,.actionbar,.acts,.pop,dialog,.toolbar,.row-actions{display:none!important}[data-panel][hidden]{display:block!important}main{max-width:none;padding:0}.card{break-inside:avoid}.grid2{display:block}.sys{margin:12px 0}body{background:var(--surface)}}
 </style>
 </head>
 <body>
+  <nav class="tabs" role="tablist" aria-label="报告页面" id="tabs">
+    <button class="tab" role="tab" data-tab="clean">清理文件<span class="count" id="cleanCount"></span></button>
+    <button class="tab" role="tab" data-tab="system">系统与大目录</button>
+    <button class="tab" role="tab" data-tab="tree">空间分布</button>
+    <button class="tab" role="tab" data-tab="move" id="moveTab">迁移到其他盘</button>
+    <button class="tab" role="tab" data-tab="about">扫描说明</button>
+  </nav>
 <main>
   <header class="top">
-    <div><h1 id="title">磁盘空间清理</h1><div class="meta" id="meta"></div></div>
+    <div><div class="meta" id="meta"></div><h1 id="title">磁盘空间清理</h1></div>
     <div class="service-controls">
       <span class="conn" id="conn" role="status"><i></i><span>正在连接…</span></span>
       <button type="button" class="btn sm" id="exitService" data-act="exit-service" disabled title="停止后台服务并释放端口">退出服务</button>
     </div>
   </header>
 
+  <section data-panel="clean">
   <section class="card hero" aria-label="磁盘概览">
     <div class="hero-nums">
       <div><div class="k">当前可用</div><div class="v num" id="free">—</div><div class="s" id="freeSub"></div></div>
@@ -257,18 +285,10 @@ footer{margin-top:28px;font-size:12.5px;color:var(--ink-3)}
     <div class="legend" id="legend"></div>
   </section>
 
-  <div class="section-title"><h2>建议先做</h2><p>按能腾出的空间排序</p></div>
+  <div class="section-title"><h2>建议先做</h2></div>
   <section class="quick" id="quick"></section>
 
-  <nav class="tabs" role="tablist" id="tabs">
-    <button class="tab" role="tab" data-tab="clean">清理文件<span class="count" id="cleanCount"></span></button>
-    <button class="tab" role="tab" data-tab="system">系统与大目录</button>
-    <button class="tab" role="tab" data-tab="tree">空间分布</button>
-    <button class="tab" role="tab" data-tab="move" id="moveTab">迁移到其他盘</button>
-    <button class="tab" role="tab" data-tab="about">扫描说明</button>
-  </nav>
 
-  <section data-panel="clean">
     <div class="toolbar">
       <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">搜索</span><input id="q" placeholder="搜索应用、目录或说明"></label>
       <div class="chips" role="group" aria-label="筛选">
@@ -311,6 +331,7 @@ footer{margin-top:28px;font-size:12.5px;color:var(--ink-3)}
 <div class="actionbar" id="bar2" hidden></div>
 
 <dialog id="dlg"><form method="dialog" class="dlg" id="dlgBody"></form></dialog>
+<aside id="guide" class="pop" popover="auto" role="dialog" aria-labelledby="guideTitle" tabindex="-1"></aside>
 
 <script>
 const DATA = __REPORT_DATA__;
@@ -393,7 +414,7 @@ function renderQuick() {
   const review = groups.filter(g => available(g) && g.level === REVIEW);
   if (review.length) items.push({size: sum(review), cls: 'review', title: '核对旧版本和媒体缓存', text: `${review.length} 项旧版本程序、更新安装包、视频音乐缓存，逐项确认后再清理。`, btn: '<button type="button" class="btn" data-act="show-review">逐项查看</button>'});
   items.sort((a, b) => b.size - a.size);
-  $('#quick').innerHTML = items.slice(0, 4).map((x, i) => `<article class="card qa"><div class="rank">第 ${i + 1} 步</div><h3>${esc(x.title)}</h3><div class="size num c-${x.cls}">${esc(fmt(x.size))}</div><p>${esc(x.text)}</p><div>${x.btn}</div></article>`).join('') || '<div class="card empty">没有发现明显可清理的大项。</div>';
+  $('#quick').innerHTML = items.slice(0, 4).map(x => `<article class="card qa"><h3>${esc(x.title)}</h3><div class="size num c-${x.cls}">${esc(fmt(x.size))}</div><p>${esc(x.text)}</p><div>${x.btn}</div></article>`).join('') || '<div class="card empty">没有发现明显可清理的大项。</div>';
 }
 
 /* ---------- clean tab ---------- */
@@ -466,7 +487,7 @@ function renderBar() {
 }
 
 /* ---------- dialogs ---------- */
-function openDialog(html) { $('#dlgBody').innerHTML = html; $('#dlg').showModal(); const c = $('#dlgBody [data-cancel]'); c && c.focus() }
+function openDialog(html) { closeGuide(); $('#dlgBody').innerHTML = html; $('#dlg').showModal(); const c = $('#dlgBody [data-cancel]'); c && c.focus() }
 function cleanDialog() {
   if (!needOnline()) return;
   const sel = [...S.selected].map(id => byId[id]).filter(available);
@@ -513,6 +534,61 @@ async function runClean() {
 
 /* ---------- system tab ---------- */
 function cmdHtml(c) { return `<div class="cmd"><code>${esc(c)}</code><button type="button" class="btn ghost sm" data-copy="${esc(c)}" aria-label="复制命令">${ICON.copy}</button></div>` }
+function guideButton(kind, key) { return `<button type="button" class="popbtn" data-guide="${kind}:${esc(key)}" aria-controls="guide" aria-expanded="false" aria-haspopup="dialog">操作步骤</button>` }
+const SYSTEM_STEPS = {
+  hiberfil: [['选择休眠方式', '需要完整休眠时保留现状；只需要快速启动时选择精简；两者都不用时选择关闭。'], ['打开对应操作', '关闭步骤浮窗，点击卡片上的“精简休眠文件”或“关闭休眠”，阅读确认框后继续。'], ['完成 Windows 授权', '在 Windows 管理员授权窗口确认本次操作。取消授权后不会执行。'], ['核对可用空间', '等待操作结束，查看页面顶部的实时可用空间。系统卡片的大小仍是扫描时的数据。']],
+  update: [['打开磁盘清理', '点击“打开磁盘清理（系统文件）”，完成管理员授权并选择系统盘。'], ['扫描系统文件', '如果窗口中有“清理系统文件”，点击后等待扫描。'], ['核对清理项目', '逐项阅读描述并勾选需要清理的内容；保留仍需用于系统回退的文件。'], ['确认并等待', '点击“确定”，再确认删除。操作完成后检查本页可用空间。']],
+  winsxs: [['保存工作', '确保电源稳定，并等待正在进行的 Windows 更新结束。'], ['启动组件清理', '点击“运行组件清理”，阅读确认框并完成管理员授权。'], ['等待命令结束', '在打开的命令窗口查看结果。保持窗口打开，直到命令结束。'], ['核对结果', '若命令报告错误，保留错误信息；成功后检查可用空间。卡片大小需重新扫描才会更新。']],
+  pagefile: [['打开性能选项', '点击卡片上的“打开性能选项”，在新窗口选择“高级”。'], ['查看虚拟内存', '在“虚拟内存”区域点击“更改”，记录当前各磁盘的设置。'], ['按需调整磁盘', '需要迁移时取消自动管理，为目标磁盘选择“系统管理的大小”并点击“设置”。确认目标盘有足够空间，再调整系统盘的分配。'], ['保存并重启', '逐层点击“确定”，按 Windows 提示重启。重启后再次检查虚拟内存配置和磁盘空间。']],
+  recycle: [['先检查回收站', '点击“打开回收站”，查看准备清除的文件。'], ['恢复要保留的文件', '对仍需保留的项目选择“还原”，确认文件已经恢复到原位置。'], ['确认清空', '点击本页“清空回收站”，阅读页面提示，再在 Windows 确认框中确认。'], ['查看空间', '等待回收站大小和可用空间更新。清空后的文件无法通过回收站恢复。']],
+  'storage-sense': [['打开存储设置', '点击“打开存储设置”，找到“存储感知”。'], ['设置清理周期', '根据自己的使用习惯设置运行频率和临时文件清理选项。'], ['核对保留期限', '重点检查下载文件夹和回收站的保留期限，避免自动移除仍需保留的文件。'], ['确认设置', '保存所选设置；需要立即清理时先检查项目，再使用 Windows 提供的运行入口。']],
+  installer: [['保留维护文件', 'Windows Installer 和 Package Cache 用于应用修复、升级和卸载。'], ['检查对应应用', '在 Windows“设置 → 应用 → 已安装的应用”中检查不再需要的程序。'], ['使用应用卸载入口', '通过应用卸载程序释放空间，等待卸载结束后重新扫描。']],
+  storeapps: [['打开应用设置', '点击“打开已安装的应用”，按大小查看应用。'], ['确认数据已保存', '确认应用内的本地文件、账号数据和配置已备份。'], ['卸载不用的应用', '使用设置中的卸载入口，按照卸载向导完成操作。']],
+};
+function guideContent(key) {
+  const [kind, id] = key.split(':');
+  if (kind === 'system') {
+    const c = sysCard(id);
+    return {title:c.title, steps:SYSTEM_STEPS[id] || [['核对处理方式', c.explain], ['按说明处理', c.impact], ['检查结果', '完成操作后检查可用空间；需要更新目录大小时重新扫描。']], impact:c.impact, commands:c.commands || []};
+  }
+  if (kind === 'review') {
+    const r = DATA.review[Number(id)], path = r.path.toLowerCase();
+    let steps;
+    if (path.endsWith('\\.git')) steps = [['确认目录用途', '使用完整路径打开隐藏的 .git 目录，并确认它属于哪个工作目录。'], ['检查历史与恢复需求', '核对提交、远端、暂存内容和未被引用的对象。目录大小不能证明内容已经无用。'], ['保留需要的副本', '仍需保留历史或文件恢复材料时，先备份到其他磁盘并确认副本可读。'], ['再决定是否清理', '确认所有内容都不再需要后，再由你在资源管理器中处理。']];
+    else if (path.includes('wechat')) steps = [['打开微信存储设置', '在微信设置中找到“存储空间”。'], ['按聊天检查大文件', '预览图片、视频和附件，将要保留的文件另存到其他磁盘。'], ['在微信中清理', '勾选确认不要的内容并执行清理；迁移整个目录时使用微信的存储位置设置。']];
+    else if (path.endsWith('\\.codex')) steps = [['查看会话与产物', '在 Codex 中检查旧会话，并另存仍需保留的文件。'], ['使用应用入口处理', '根据会话的实际需要归档或删除。归档本身不保证释放磁盘空间。'], ['重新扫描确认', '保留应用数据库文件，通过重新扫描确认空间变化。']];
+    else if (path.includes('toolchains') || path.includes('node_modules') || path.includes('extensions') || path.endsWith('\\programs')) steps = [['确认使用情况', '检查项目是否依赖当前版本，并保存正在进行的工作。'], ['使用管理工具卸载', r.advice], ['验证仍需使用的项目', '重新打开相关应用或运行项目，确认所需版本仍然可用，再检查空间变化。']];
+    else steps = [['打开并按大小查看', '使用“在资源管理器中打开”，按大小或修改日期查找需要处理的文件。'], ['核对文件用途', '预览内容，将仍需保留的唯一副本备份到其他磁盘。'], ['按需归档或清理', r.advice], ['检查结果', '确认文件仍可从目标位置打开，再决定是否移除原文件。']];
+    return {title:r.title, path:r.path, steps, impact:r.advice};
+  }
+  const item = DATA.moves.items[Number(id)];
+  const steps = item.command ? [['保存并退出相关工具', '先结束安装、下载或构建任务，确保目标磁盘有足够空间。'], ['执行配置命令', '在当前用户的终端中执行下方命令。该命令修改存储位置，不会自动搬走旧文件。'], ['重新打开并验证', '重新打开终端和相关应用，触发一次正常下载或构建，确认新文件写入目标目录。'], ['处理旧内容', '验证成功后，按清理报告中的对应项目处理旧缓存；需确认的内容先检查依赖。']] : [['准备目标位置', `在 ${DATA.moves.target} 盘准备独立文件夹，并保存正在进行的工作。`], ['使用应用的迁移入口', item.hint], ['等待迁移完成', '保持应用和目标磁盘可用，等待迁移结束。'], ['检查文件与设置', '从新位置打开几个文件，确认应用设置已经使用新路径，再处理残留文件。']];
+  return {title:'迁移' + item.title, path:item.path, steps, impact:item.hint, commands:item.command ? [item.command] : []};
+}
+let guideTrigger = null;
+function closeGuide() { if ($('#guide').matches(':popover-open')) $('#guide').hidePopover() }
+function openGuide(trigger) {
+  if (guideTrigger === trigger && $('#guide').matches(':popover-open')) return closeGuide();
+  closeGuide();
+  const c = guideContent(trigger.dataset.guide), pop = $('#guide');
+  guideTrigger = trigger;
+  pop.innerHTML = `<div class="pop-head"><h2 id="guideTitle">${esc(c.title)}</h2><button type="button" class="close" data-guide-close aria-label="关闭操作步骤">×</button></div>${c.path ? `<div class="mono">${esc(c.path)}</div>` : ''}<ol class="guide-steps">${c.steps.map(([title,text]) => `<li><div><b>${esc(title)}</b><p>${esc(text)}</p></div></li>`).join('')}</ol>${c.impact ? `<div class="guide-impact">${esc(c.impact)}</div>` : ''}${(c.commands || []).map(cmdHtml).join('')}`;
+  trigger.setAttribute('aria-expanded','true');
+  pop.showPopover();
+  const rect = trigger.getBoundingClientRect(), width = pop.offsetWidth, height = pop.offsetHeight;
+  pop.style.left = Math.max(16,Math.min(rect.left,innerWidth-width-16)) + 'px';
+  pop.style.top = Math.max(16,Math.min(rect.bottom+10,innerHeight-height-16)) + 'px';
+  pop.focus({preventScroll:true});
+}
+$('#guide').addEventListener('beforetoggle', e => {
+  if (e.newState === 'closed' && guideTrigger) {
+    guideTrigger.setAttribute('aria-expanded','false');
+    guideTrigger.focus({preventScroll:true});
+    guideTrigger = null;
+  }
+});
+document.addEventListener('scroll', e => { if (!$('#guide').contains(e.target)) closeGuide() }, true);
+window.addEventListener('resize', closeGuide);
 function renderSystem() {
   $('#sys').innerHTML = DATA.system.map(c => {
     const size = c.id === 'recycle' ? recycleSize() : c.size;
@@ -520,14 +596,13 @@ function renderSystem() {
       <div class="sys-head"><h3>${esc(c.title)}</h3>${size ? `<span class="sys-size num" style="color:${c.reclaim ? 'var(--violet)' : 'var(--ink)'}">${esc(fmt(size))}</span>` : ''}</div>
       <p>${esc(c.explain)}</p>${c.impact ? `<div class="impact">${esc(c.impact)}</div>` : ''}
       ${c.parts ? `<div class="kv">${c.parts.map(([p, s]) => `<span class="mono">${esc(p)}</span><span class="num">${esc(fmt(s))}</span>`).join('')}</div>` : ''}
-      ${(c.commands || []).length ? `<details class="more"><summary>手动执行的命令（管理员 PowerShell）</summary>${c.commands.map(cmdHtml).join('')}</details>` : ''}
-      ${c.actions.length ? `<div class="acts">${c.actions.map(a => `<button type="button" class="btn ${a.danger ? 'danger' : ''}" data-sys="${a.id}">${esc(a.label)}${a.admin ? ' <span class="shield">管理员</span>' : ''}</button>`).join('')}</div>` : ''}
+      <div class="acts">${c.actions.map(a => `<button type="button" class="btn ${a.danger ? 'danger' : ''}" data-sys="${a.id}">${esc(a.id === 'virtual-memory' ? '打开性能选项' : a.label)}${a.admin ? ' <span class="shield">管理员</span>' : ''}</button>`).join('')}${guideButton('system',c.id)}</div>
     </article>`;
   }).join('');
-  $('#review').innerHTML = DATA.review.map(r => `<article class="card sys">
+  $('#review').innerHTML = DATA.review.map((r,index) => `<article class="card sys">
       <div class="sys-head"><h3>${esc(r.title)}</h3><span class="sys-size num">${esc(fmt(r.size))}</span></div>
-      <div class="mono">${esc(r.path)}</div><p>${esc(r.explain)}</p><div class="impact">${esc(r.advice)}</div>
-      <div class="acts"><button type="button" class="btn sm" data-open="${esc(r.path)}">${ICON.open}在资源管理器中打开</button><button type="button" class="btn sm ghost" data-goto-tree="${esc(r.path)}">查看构成</button></div>
+      <div class="mono">${esc(r.path)}</div><p>${esc(r.explain)}</p>
+      <div class="acts"><button type="button" class="btn sm" data-open="${esc(r.path)}">${ICON.open}在资源管理器中打开</button><button type="button" class="btn sm ghost" data-goto-tree="${esc(r.path)}">查看构成</button>${guideButton('review',index)}</div>
     </article>`).join('') || '<div class="card empty">没有需要单独判断的大目录。</div>';
 }
 
@@ -570,8 +645,8 @@ function renderMove() {
   const m = DATA.moves;
   if (!m || !m.target || !m.items.length) { $('#moveTab').hidden = true; return }
   $('#moveTitle').textContent = `${m.target} 盘还有 ${fmt(m.free)} 可用，这些内容适合放过去`;
-  $('#moves').innerHTML = m.items.map(i => `<article class="card sys"><div class="sys-head"><h3>${esc(i.title)}</h3><span class="sys-size num">${esc(fmt(i.size))}</span></div>
-    <div class="mono">${esc(i.path)}</div>${i.command ? cmdHtml(i.command) : ''}<p>${esc(i.hint)}</p></article>`).join('');
+  $('#moves').innerHTML = m.items.map((i,index) => `<article class="card sys"><div class="sys-head"><h3>${esc(i.title)}</h3><span class="sys-size num">${esc(fmt(i.size))}</span></div>
+    <div class="mono">${esc(i.path)}</div><p>${esc(i.hint)}</p><div class="acts">${guideButton('move',index)}</div></article>`).join('');
 }
 function renderAbout() {
   $('#about').innerHTML = `<h3>这份报告是怎么来的</h3>
@@ -584,18 +659,25 @@ function renderAbout() {
 }
 
 /* ---------- tabs + events ---------- */
-function setTab(t) {
+function setTab(t, history = true) {
+  if (!['clean','system','tree','move','about'].includes(t) || (t === 'move' && !DATA.moves?.items?.length)) t = 'clean';
+  closeGuide();
   S.tab = t; try { localStorage.setItem('sa-tab', t) } catch {}
-  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
-  document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== t);
+  const drive = /^[a-z]:\\?$/i.test(DATA.root) ? DATA.root.slice(0,2).toUpperCase().replace(':',' 盘') : '磁盘';
+  $('#title').textContent = {clean:drive + '空间清理',system:'系统与大目录',tree:'空间分布',move:'迁移到其他盘',about:'扫描说明'}[t];
+  if (history && location.hash !== '#' + t) window.history.pushState(null,'','#' + t);
+  document.querySelectorAll('.tab').forEach(b => { b.setAttribute('aria-selected', b.dataset.tab === t); b.tabIndex = b.dataset.tab === t ? 0 : -1; b.id = 'tab-' + b.dataset.tab; b.setAttribute('aria-controls','panel-' + b.dataset.tab) });
+  document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== t; p.id = 'panel-' + p.dataset.panel; p.setAttribute('role','tabpanel'); p.setAttribute('aria-labelledby','tab-' + p.dataset.panel) });
   renderBar();
 }
 function renderAll() { renderHero(); renderQuick(); renderClean(); renderSystem(); renderTree(); renderMove(); renderAbout() }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act],[data-sys],[data-run-sys],[data-check],[data-catcheck],[data-toggle],[data-cat],[data-open],[data-list],[data-copy],[data-drill],[data-crumb],[data-goto],[data-goto-tree],[data-tab],[data-filter]');
+  const t = e.target.closest('[data-guide],[data-guide-close],[data-act],[data-sys],[data-run-sys],[data-check],[data-catcheck],[data-toggle],[data-cat],[data-open],[data-list],[data-copy],[data-drill],[data-crumb],[data-goto],[data-goto-tree],[data-tab],[data-filter]');
   if (!t) return;
   const d = t.dataset;
+  if (d.guide) { openGuide(t); return }
+  if ('guideClose' in d) { closeGuide(); return }
   if (d.check) { e.stopPropagation(); t.checked ? S.selected.add(d.check) : S.selected.delete(d.check); renderClean(); return }
   if (d.catcheck) { e.stopPropagation(); const list = groups.filter(g => g.category === d.catcheck && matches(g) && available(g)); const all = list.every(g => S.selected.has(g.id)); list.forEach(g => all ? S.selected.delete(g.id) : S.selected.add(g.id)); renderClean(); return }
   if (d.open !== undefined) { e.stopPropagation(); if (needOnline()) api('/api/open', {path: d.open}).catch(x => toast(x.message)); return }
@@ -603,7 +685,7 @@ document.addEventListener('click', async e => {
   if (d.copy) { copy(d.copy); return }
   if (d.toggle) { S.open.has(d.toggle) ? S.open.delete(d.toggle) : S.open.add(d.toggle); renderClean(); return }
   if (d.cat) { S.openCats.has(d.cat) ? S.openCats.delete(d.cat) : S.openCats.add(d.cat); renderClean(); return }
-  if (d.tab) { setTab(d.tab); return }
+  if (d.tab) { setTab(d.tab); scrollTo({top:0}); return }
   if (d.filter) { S.filter = d.filter; document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === t)); renderClean(); return }
   if (d.drill) { const trail = findNode(d.drill); if (trail) { S.tree = trail; renderTree() } return }
   if (d.crumb) { S.tree = S.tree.slice(0, +d.crumb + 1); renderTree(); return }
@@ -624,6 +706,15 @@ document.addEventListener('click', async e => {
   }
 });
 $('#q').addEventListener('input', e => { S.q = e.target.value; renderClean() });
+window.addEventListener('popstate', () => { setTab(location.hash.slice(1), false); scrollTo({top:0}) });
+$('#tabs').addEventListener('keydown', e => {
+  if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+  const tabs = [...document.querySelectorAll('.tab:not([hidden])')], index = tabs.indexOf(document.activeElement);
+  if (index < 0) return;
+  e.preventDefault();
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length-1 : (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  setTab(tabs[next].dataset.tab); tabs[next].focus();
+});
 function download(data, name) { const u = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'})); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000) }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text) } catch { const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove() }
@@ -639,6 +730,7 @@ async function poll() {
     const prev = S.status && S.status.job;
     const status = await api('/api/status');
     if (S.stopped) return;
+    const doneChanged = JSON.stringify(S.status?.done) !== JSON.stringify(status.done);
     S.status = status;
     S.connected = true; setConn('on', '已连接本机清理服务');
     const job = S.status.job;
@@ -649,7 +741,7 @@ async function poll() {
       renderHero(); renderQuick();
       const rs = document.querySelector('#sys-recycle .sys-size');
       if (rs) rs.textContent = fmt(recycleSize());
-      if (job.running || (prev && prev.running)) renderClean(); else renderBar();
+      if (doneChanged || job.running || (prev && prev.running)) renderClean(); else renderBar();
     }
   } catch (e) {
     if (S.stopped) return;
@@ -661,7 +753,7 @@ function setConn(cls, text) { const c = $('#conn'); c.className = 'conn ' + cls;
 
 $('#meta').textContent = `${DATA.root} · 扫描于 ${new Date(DATA.created * 1000).toLocaleString('zh-CN', {month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'})} · ${DATA.scanned.toLocaleString()} 个文件`;
 $('#title').textContent = /^[a-z]:\\?$/i.test(DATA.root) ? DATA.root.slice(0, 2).toUpperCase().replace(':', ' 盘') + '空间清理' : '磁盘空间清理';
-setTab(S.tab); renderAll(); poll();
+setTab(location.hash.slice(1) || S.tab, false); renderAll(); poll();
 </script>
 </body>
 </html>

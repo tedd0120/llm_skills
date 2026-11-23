@@ -9,7 +9,6 @@ import secrets
 import shutil
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
@@ -20,6 +19,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pythoncom
+import win32api
+import win32gui
+import win32process
+from win32com.client import GetObject
 from win32com.shell import shell, shellcon
 from send2trash.win.IFileOperationProgressSink import FileOperationProgressSink
 from win32com.server.exception import COMException
@@ -313,9 +316,7 @@ def watch_recycle_bin():
 
 
 def run_elevated(executable, parameters):
-    code = ctypes.windll.shell32.ShellExecuteW(None, 'runas', executable, parameters, None, 1)
-    if code <= 32:
-        raise RuntimeError('管理员授权被取消或启动失败')
+    os.startfile(executable, operation='runas', arguments=parameters, show_cmd=1)
 
 
 def powershell_elevated(script):
@@ -340,6 +341,42 @@ def empty_recycle():
     RECYCLE['wake'].set()
 
 
+def open_performance_options():
+    pythoncom.CoInitialize()
+    try:
+        processes = GetObject('winmgmts:')
+        os.startfile('SystemPropertiesPerformance.exe', show_cmd=1)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            pids = {int(p.ProcessId) for p in processes.ExecQuery(
+                "SELECT ProcessId FROM Win32_Process WHERE Name='SystemPropertiesPerformance.exe'")}
+            windows = []
+            win32gui.EnumWindows(lambda hwnd, _: windows.append(hwnd) if (
+                win32gui.IsWindowVisible(hwnd) and win32gui.GetClassName(hwnd) == '#32770'
+                and win32process.GetWindowThreadProcessId(hwnd)[1] in pids) else None, None)
+            if windows:
+                hwnd = windows[0]
+                win32gui.ShowWindow(hwnd, 9)
+                foreground = win32gui.GetForegroundWindow()
+                foreground_thread = win32process.GetWindowThreadProcessId(foreground)[0]
+                current_thread = win32api.GetCurrentThreadId()
+                attached = foreground_thread != current_thread
+                if attached:
+                    win32process.AttachThreadInput(current_thread, foreground_thread, True)
+                try:
+                    win32gui.BringWindowToTop(hwnd)
+                    win32gui.SetForegroundWindow(hwnd)
+                finally:
+                    if attached:
+                        win32process.AttachThreadInput(current_thread, foreground_thread, False)
+                if win32gui.GetForegroundWindow() == hwnd:
+                    return
+            time.sleep(.2)
+        raise RuntimeError('Windows 未将性能选项切换到前台，请通过任务栏中的“性能选项”打开，再选择“高级 → 虚拟内存 → 更改”。')
+    finally:
+        pythoncom.CoUninitialize()
+
+
 def system_action(action):
     if action == 'open-recycle':
         os.startfile('shell:RecycleBinFolder')
@@ -353,7 +390,7 @@ def system_action(action):
     elif action == 'apps-settings':
         os.startfile('ms-settings:appsfeatures')
     elif action == 'virtual-memory':
-        subprocess.Popen(['SystemPropertiesPerformance.exe'])
+        open_performance_options()
     elif action == 'cleanmgr':
         run_elevated('cleanmgr.exe', '/d ' + DRIVE[:2])
     elif action == 'dism-cleanup':
@@ -379,9 +416,9 @@ def open_in_explorer(path):
         raise ValueError('只能打开报告中列出的位置')
     target = Path(path)
     if target.is_file():
-        subprocess.Popen(f'explorer /select,"{target}"')
+        os.startfile('explorer.exe', arguments=f'/select,"{target}"', show_cmd=1)
     elif target.is_dir():
-        os.startfile(target)
+        os.startfile('explorer.exe', arguments=f'"{target}"', show_cmd=1)
     else:
         raise ValueError('该位置已不存在')
 
@@ -397,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(raw)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -485,6 +522,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    token = wintypes.HANDLE()
+    if not ctypes.windll.advapi32.OpenProcessToken(wintypes.HANDLE(-1), 8, ctypes.byref(token)):
+        raise ctypes.WinError()
+    try:
+        if ctypes.windll.advapi32.IsTokenRestricted(token):
+            raise SystemExit('清理服务需要普通用户桌面权限。请从当前用户的普通终端启动，受限制的执行环境无法打开系统窗口或请求管理员授权。')
+    finally:
+        ctypes.windll.kernel32.CloseHandle(token)
     server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     PORT = server.server_address[1]
     ORIGIN = f'http://127.0.0.1:{PORT}'

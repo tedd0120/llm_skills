@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 from common import storage_dir, guarded_path
 
 P = Path(__file__).parent
@@ -127,6 +128,21 @@ with tempfile.TemporaryDirectory(prefix='storage-analyzer-test-') as temporary:
         return service.JOB
 
     T = service.TOKEN
+    with patch.object(service.os, 'startfile') as launch:
+        service.open_in_explorer(str(root))
+        launch.assert_called_once_with('explorer.exe', arguments=f'"{root}"', show_cmd=1)
+    with patch.object(service, 'open_performance_options') as launch:
+        service.system_action('virtual-memory')
+        launch.assert_called_once_with()
+    with patch.object(service.os, 'startfile') as launch:
+        service.run_elevated('powercfg.exe', '/h off')
+        launch.assert_called_once_with('powercfg.exe', operation='runas', arguments='/h off', show_cmd=1)
+    with patch.object(service.os, 'startfile', side_effect=PermissionError(5, '拒绝访问')):
+        try:
+            service.run_elevated('powercfg.exe', '/h off')
+            raise AssertionError('启动失败应返回系统错误')
+        except PermissionError as error:
+            assert error.errno == 5
     try:
         assert post('/api/shutdown', {'confirmed': True}) == 403
         assert post('/api/shutdown', {'confirmed': True}, T, 'http://untrusted.example') == 403
