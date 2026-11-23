@@ -79,7 +79,7 @@
 
 - 计划写在 `.work/<任务ID>/plan.md`，以此文件作为 `PLAN_FILE`。
 - runner 工作目录为 `.work/<任务ID>/runner/`：skill 的 `scripts/workspace` 在计划文件名为 `plan.md` 时解析到计划同级的 `runner/`。
-- 收尾时将以下文件保持原文件名移入 `evidence/runner/`，再删除 `runner/`：`progress.md`（账本，含全部 `Ruling:` 裁决）；最终审查及其复审涉及的 `review-*.diff` 与报告；账本中仍未解决条目引用的 report、diff 与复现材料。Pi prompt、events、session 等调用过程文件按需保留。
+- 收尾时将以下文件保持原文件名移入 `evidence/runner/`，再删除 `runner/`：`progress.md`（账本，含全部 `Ruling:` 裁决）；最终审查及其复审涉及的 `review-*.diff`（如启用独立审查 subagent）与报告；账本中仍未解决条目引用的 report、diff 与复现材料。
 - 并行执行的计划各自使用独立任务 ID，互不共享 `runner/`。
 
 ## 本机持久状态 `.local/`
