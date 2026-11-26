@@ -1,4 +1,4 @@
 interface:
-  display_name: "通用 UI 组件与动效工作流"
-  short_description: "优先复用本地组件，结合 shadcn/ui、coss ui、Loading UI、Magic UI、Animate UI、assistant-ui 与主流图标库完成选型、适配和验证"
+  display_name: "shadcn/ui 组件与图标工作流"
+  short_description: "以官方 shadcn/ui 为准，结合 Loading UI 与 Lucide 图标完成组件选型、项目适配和验证"
   default_prompt: "使用 $shadcn-ui-workflow 修改本项目的 UI 组件。"

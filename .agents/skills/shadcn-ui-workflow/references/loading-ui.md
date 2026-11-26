@@ -2,7 +2,7 @@
 
 ## 场景选型映射
 
-从 [Loading UI](https://loading-ui.com/docs)（仓库 [turbostarter/loading-ui](https://github.com/turbostarter/loading-ui)）按等待语义选择指示器，同一视口限制可见加载器数量（常规大块布局占位直接使用本地或 shadcn/ui `skeleton`）：
+从 [Loading UI](https://loading-ui.com/docs)（仓库 [turbostarter/loading-ui](https://github.com/turbostarter/loading-ui)）按等待语义选择指示器，同一视口限制可见加载器数量（常规大块布局占位直接使用 `shadcn/ui` `skeleton`）：
 
 - **按钮与表单行内提交**：紧凑旋转类（`ring`, `classic`, `spokes`, `triple-dot-spinner`）。
 - **AI 思考生成与状态标签**：微光扫光或呼吸打字类（`text-shimmer`, `text-shimmer-wave`, `pulse-dot`, `typing`, `text-dots`）。
