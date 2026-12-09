@@ -7,7 +7,8 @@ description: UI 设计或界面开发，包括新增、修改、替换或适配 
 
 ## 最高设计原则
 
-> Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+- Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+- 任何场景下的提示类模块（弹窗提示、提示条、警告横幅、状态通知、进度指示与空态提示等）在出现、更新或消失时均保持零布局位移：采用脱离文档流的悬浮层或固定高度占位区承载，确保周围组件与窗口整体布局位置不变。
 
 ## 资源选型路由
 
@@ -37,5 +38,5 @@ description: UI 设计或界面开发，包括新增、修改、替换或适配 
 
 4. **验证与交付**
    - 运行 `package.json` 中相关的类型检查与构建命令。
-   - 在项目支持的主题与视口尺寸下，实际验证受影响组件的默认、悬停、焦点、禁用及展开状态。
+   - 在项目支持的主题与视口尺寸下，实际验证受影响组件的默认、悬停、焦点、禁用及展开状态，以及各类提示模块显隐时的布局零位移。
    - 交付时说明采用的组件或图标、来源链接、本地适配点与验证结果，区分已验证项目与未验证项目。
