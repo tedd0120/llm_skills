@@ -128,8 +128,9 @@ class XHSLogin:
                 return False
 
             # 必须验证搜索结果卡片存在，才算登录成功
-            post_cards = page.locator(S.POST_CARD)
-            return post_cards.count() > 0
+            card = page.locator(f"{S.POST_CARD}:visible {S.POST_LINK}[href]:visible").first
+            card.wait_for(timeout=15000)
+            return card.is_visible() and not self._safe_visible(login_modal)
         except Exception:
             return False
 
@@ -174,11 +175,11 @@ class XHSLogin:
                 self._emit_need_login(check_only=False, qr_path=self.qr_path)
 
                 page.wait_for_selector(S.LOGIN_MODAL, state="hidden", timeout=timeout * 1000)
-                # 等待页面完全加载，确保所有 Cookie 写入完毕
-                page.wait_for_timeout(3000)
-                # 扫码弹窗消失即视为登录成功，不再用搜索页验证（搜索页可能被风控）
-                self._persist_auth_state(ctx, "login-success")
                 self._cleanup_qr()
+                if not self._is_logged_in(page):
+                    print("LOGIN_FAILED", flush=True)
+                    return 1
+                self._persist_auth_state(ctx, "login-success")
                 print("LOGIN_SUCCESS", flush=True)
                 return 0
             except PwTimeout:

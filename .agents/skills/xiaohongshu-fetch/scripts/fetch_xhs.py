@@ -15,14 +15,13 @@ import hashlib
 import signal
 import unicodedata
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 from dotenv import load_dotenv
 
 # 导入同目录下的选择器
 from xhs_selectors import XHSSelectors as S
 
 from playwright.sync_api import sync_playwright, Page, TimeoutError as PwTimeout
-from playwright_stealth import Stealth
 
 # Windows 兼容：强制 UTF-8 输出
 if sys.platform == "win32":
@@ -103,6 +102,7 @@ class XHSScraper:
         self.safe_mode = safe_mode
         self.speed_mode = speed_mode
         self.auth_state_path = AUTH_STATE_PATH
+        self.search_verified = False
         self.debug_dir = None
         self.dropped_id_mismatch = 0
 
@@ -328,11 +328,7 @@ class XHSScraper:
     # 入口
     # ------------------------------------------------------------------
     def _launch_browser(self, pw):
-        """启动一个全新的浏览器实例，加载 Cookie，返回 (browser, ctx, page)。
-
-        每个关键词都重新调用，确保搜索下一个关键词时是干净的新页面，
-        避免同一页面连续搜索多个关键词触发风控。
-        """
+        """本次搜索共用一个浏览器窗口。"""
         launch_kw = {"headless": False, "args": ["--start-minimized"]}
         if sys.platform == 'win32':
             launch_kw["channel"] = "msedge"
@@ -360,14 +356,12 @@ class XHSScraper:
             ctx = browser.new_context(**ctx_kw)
 
         page = ctx.new_page()
-        Stealth().apply_stealth_sync(page)
         return browser, ctx, page
 
     def run(self, keywords: list, output_file: str = ""):
         self.debug_dir = Path(output_file).resolve().parent / "debug" if output_file else None
         with sync_playwright() as pw:
             # 1) 搜索 + 抓取（strategy 优先，回收策略兜底）
-            #    每个关键词独立开关浏览器，规避同页连续搜索触发的风控
             all_posts = []
             seen = self._load_seen_ids()
             new_seen_ids = set()
@@ -390,6 +384,8 @@ class XHSScraper:
                     if kw and limit:
                         strategy_limits[kw] = int(limit)
 
+            browser, ctx, page = self._launch_browser(pw)
+            self.search_verified = False
             try:
                 for idx, kw in enumerate(keywords):
                     if remaining_total <= 0:
@@ -403,16 +399,15 @@ class XHSScraper:
                         if remaining_total % remaining_kws != 0:
                             quota += 1
 
-                    # 第二个及以后的关键词：先停顿再重开浏览器，模拟人类换词节奏
                     if idx > 0 and not self.speed_mode:
                         gap = random.uniform(8, 18) if self.safe_mode else random.uniform(3, 8)
-                        print(f"[*] 切换关键词前停顿 {gap:.1f}s 并重开浏览器...", flush=True)
+                        print(f"[*] 切换关键词前等待 {gap:.1f}s", flush=True)
                         time.sleep(gap)
 
                     print(f"\n[*] 搜索关键词: {kw}  (配额 {quota}, 总剩余 {remaining_total})", flush=True)
 
-                    # 为每个关键词重新打开一个干净的浏览器
-                    browser, ctx, page = self._launch_browser(pw)
+                    if not self._open_search(page, kw):
+                        continue
                     try:
                         posts = self._search_keyword(page, kw, quota, seen, new_seen_ids)
                         all_posts.extend(posts)
@@ -429,23 +424,17 @@ class XHSScraper:
                             self._save_results(all_posts, output_file, keywords)
                             self._append_seen_ids(new_seen_ids)
                         continue  # 继续下一个关键词
-                    finally:
-                        # 搜完一个关键词立即关闭浏览器，下个关键词重新打开
-                        try:
-                            ctx.close()
-                        except Exception:
-                            pass
-                        try:
-                            browser.close()
-                        except Exception:
-                            pass
             finally:
+                ctx.close()
+                browser.close()
                 # 无论是否异常，都保存已抓取的数据
                 if all_posts:
                     self._save_results(all_posts, output_file, keywords)
                     self._append_seen_ids(new_seen_ids)
                 elif output_file:
                     print(f"\n[!] 未抓取到任何帖子", flush=True)
+            if not self.search_verified:
+                raise RuntimeError("全部关键词均未显示可见的笔记结果，登录验证未通过")
 
     def _is_not_logged_in(self, page: Page) -> bool:
         """
@@ -584,24 +573,48 @@ class XHSScraper:
     # ------------------------------------------------------------------
     # 搜索
     # ------------------------------------------------------------------
-    def _search_keyword(self, page: Page, keyword: str, limit: int, seen: set, new_seen_ids: set) -> list:
-        url = (
-            f"https://www.xiaohongshu.com/search_result"
-            f"?keyword={keyword}&source=web_search_result_notes"
-        )
+    def _open_search(self, page: Page, keyword: str) -> bool:
+        query = urlencode({"keyword": keyword, "source": "web_search_result_notes"})
+        url = f"https://www.xiaohongshu.com/search_result?{query}"
         page.goto(url, wait_until="domcontentloaded")
-        if self._is_not_logged_in(page):
-            self._exit_not_logged_in()
-
+        modal = page.locator(f"{S.LOGIN_MODAL}:visible")
+        cards = page.locator(f"{S.POST_CARD}:visible {S.POST_LINK}[href]:visible")
         try:
-            page.wait_for_selector(S.POST_CARD, timeout=10000)
+            modal.or_(cards).first.wait_for(timeout=15000)
         except PwTimeout:
             if self._is_not_logged_in(page):
                 self._exit_not_logged_in()
-            print(f"  [!] 搜索结果加载超时 | URL: {page.url} | title: {page.title()}", flush=True)
-            self._save_debug_screenshot(page, f"search_timeout_{keyword[:10]}")
-            return []
+            return False
 
+        scanned = modal.first.is_visible()
+        if scanned:
+            qr_path = self.auth_state_path.with_name(f"xhs_qr_login_{os.getpid()}.png")
+            qr_path.parent.mkdir(parents=True, exist_ok=True)
+            modal.locator(S.QR_CODE_IMAGE).first.wait_for(timeout=15000)
+            modal.first.screenshot(path=qr_path)
+            print(f"NEED_LOGIN:{qr_path}", flush=True)
+            try:
+                modal.first.wait_for(state="hidden", timeout=180000)
+            finally:
+                qr_path.unlink(missing_ok=True)
+            page.goto(url, wait_until="domcontentloaded")
+            modal.or_(cards).first.wait_for(timeout=20000)
+
+        if self._is_not_logged_in(page):
+            self._exit_not_logged_in()
+        result_url = urlparse(page.url)
+        if (modal.first.is_visible() or not cards.first.is_visible()
+                or result_url.path != "/search_result"
+                or parse_qs(result_url.query).get("keyword") != [keyword]):
+            raise RuntimeError("当前搜索页未通过登录验证")
+        if scanned or not self.search_verified:
+            self.auth_state_path.parent.mkdir(parents=True, exist_ok=True)
+            page.context.storage_state(path=str(self.auth_state_path))
+            self.search_verified = True
+            print("LOGIN_SUCCESS" if scanned else "LOGIN_OK", flush=True)
+        return True
+
+    def _search_keyword(self, page: Page, keyword: str, limit: int, seen: set, new_seen_ids: set) -> list:
         self._do_sleep(2, 4)
 
         # 边滚动边点击策略：解决虚拟滚动导致元素不在 DOM 中的问题

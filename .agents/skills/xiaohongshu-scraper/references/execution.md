@@ -24,13 +24,10 @@
 
 ### 步骤 1：确保登录
 
-1. 调用编排脚本：
-   ```bash
-   python .agents/skills/xiaohongshu-scraper/scripts/orchestrate_login.py --output-dir <OUTPUT_DIR 绝对路径>
-   ```
+1. 使用步骤 2 的参数启动 `xiaohongshu-fetch`，保留该进程直到抓取结束。登录和本轮的全部关键词搜索共用一个浏览器窗口。
 2. 出现 `NEED_LOGIN:<abs_path>` 或对应扫码事件：立即发送消息给用户：
    `"请扫码登录小红书。二维码文件：<abs_path>"`
-3. 出现 `LOGIN_OK` / `LOGIN_SUCCESS`：脚本会自动将 `tasks.md` 中“确保登录”标记完成，继续下一步。
+3. 出现 `LOGIN_OK` 或 `LOGIN_SUCCESS` 表示当前关键词已显示可见的笔记结果。此时勾选 `tasks.md` 中的“确保登录”，继续监听同一进程。
 4. 出现超时或环境报错：中止流程，按需查阅 [troubleshooting.md](troubleshooting.md)。
 
 ### 步骤 2：抓取数据

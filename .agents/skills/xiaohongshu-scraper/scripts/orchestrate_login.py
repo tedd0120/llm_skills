@@ -180,15 +180,7 @@ def run_login(timeout: int, poll_interval: float, tasks_file: Path | None) -> in
         if not drained:
             time.sleep(poll_interval)
 
-    return_code = process.wait()
-    if return_code == 0:
-        emit_event("LOGIN_SUCCESS", inferred=True)
-        if tasks_file:
-            update_login_task(tasks_file)
-            emit_event("TASK_UPDATED", tasks_file=str(tasks_file.resolve()), task="确保登录", status="completed")
-        emit_event("EXIT", code=0, result="LOGIN_SUCCESS")
-        return 0
-
+    return_code = process.wait() or 1
     emit_event("LOGIN_FAILED", inferred=True, returncode=return_code)
     emit_event("EXIT", code=return_code, result="LOGIN_FAILED")
     return return_code

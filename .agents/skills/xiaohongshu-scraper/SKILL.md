@@ -78,7 +78,7 @@ OUTPUT_DIR = <仓库根目录绝对路径>/data/xiaohongshu/YYYYMMDD_HHmmSS_主�
 进入执行阶段后，**阅读 [references/execution.md](references/execution.md)** 编排任务流水线：
 
 1. **创建任务**：初始化 `{OUTPUT_DIR}/tasks.md` 清单。
-2. **确保登录**：调用编排脚本监听扫码与状态。
+2. **确保登录**：在抓取窗口内完成扫码，当前关键词显示笔记后确认登录成功。
 3. **抓取数据**：根据模式调用 `xiaohongshu-fetch`（多轮模式按 [references/multi-round-merge.md](references/multi-round-merge.md) 合并）。
 4. **生成报告**：调用 `xiaohongshu-summarize` 生成草稿。
 5. **格式化报告**：调用 `xiaohongshu-formatter` 进行增强。

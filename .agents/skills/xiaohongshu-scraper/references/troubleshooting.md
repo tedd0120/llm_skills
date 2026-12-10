@@ -11,7 +11,7 @@
 ```
 
 - 状态目录依次取 `LLM_SKILLS_STATE_DIR/xiaohongshu/`、脚本所在仓库根的 `.local/xiaohongshu/`、`~/.llm-skills/local/xiaohongshu/`，不依赖执行命令时的当前工作目录。
-- 二维码截图输出到同一状态目录的 `xhs_qr_login.png`。
+- 二维码截图保存在该状态目录。抓取进程在 `NEED_LOGIN` 事件中给出本次窗口的截图路径。
 
 ## 依赖安装
 
@@ -33,7 +33,7 @@ pip install -r .agents/skills/xiaohongshu-scraper/scripts/requirements.txt
 
 | 现象 | 原因 | 处理方案 |
 |:---|:---|:---|
-| 检测到未登录 | Cookie 过期或初次使用 | 运行 `scripts/orchestrate_login.py` 触发扫码登录 |
+| 检测到未登录 | 搜索页要求登录 | 使用抓取进程输出的二维码，在该窗口完成登录和搜索验证 |
 | 风控拦截 | 触发小红书限流 | 脚本已内置随机延时，禁止人为移除延时；可改用安全模式 |
 | 选择器失效 | 小红书前端 DOM 调整 | 检查并更新 `scripts/xhs_selectors.py` |
-| 二维码超时 | 等待超时 | 追加 `--timeout N` 适当调大等待时间 |
+| 二维码超时 | 搜索窗口等待扫码超过 180 秒 | 重新启动本轮抓取，使用新进程输出的二维码 |

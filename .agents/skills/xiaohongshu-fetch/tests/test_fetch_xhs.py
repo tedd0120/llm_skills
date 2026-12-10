@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -13,6 +13,55 @@ from xhs_selectors import XHSSelectors as S  # noqa: E402
 
 
 class FetchHelpersTest(unittest.TestCase):
+    def test_keywords_share_verified_page(self):
+        scraper = XHSScraper(max_posts=2, speed_mode=True)
+        browser, context, page = MagicMock(), MagicMock(), MagicMock()
+        def verify_page(current_page, keyword):
+            self.assertIs(current_page, page)
+            scraper.search_verified = True
+            return True
+
+        with patch("fetch_xhs.sync_playwright"), patch("fetch_xhs.signal.signal"), \
+                patch.object(scraper, "_launch_browser", return_value=(browser, context, page)) as launch, \
+                patch.object(scraper, "_open_search", side_effect=verify_page), \
+                patch.object(scraper, "_search_keyword", return_value=[]) as search:
+            scraper.run(["北京", "海淀"])
+
+        launch.assert_called_once()
+        self.assertEqual([(call.args[0], call.args[1]) for call in search.call_args_list],
+                         [(page, "北京"), (page, "海淀")])
+        context.close.assert_called_once()
+        browser.close.assert_called_once()
+
+    def test_closed_login_dialog_requires_visible_result(self):
+        scraper = XHSScraper(speed_mode=True)
+        page, modal, cards = MagicMock(), MagicMock(), MagicMock()
+        page.url = "https://www.xiaohongshu.com/search_result?keyword=test"
+        page.locator.side_effect = [modal, cards]
+        modal.first.is_visible.side_effect = [True, False]
+        cards.first.is_visible.return_value = False
+        with tempfile.TemporaryDirectory() as directory, patch.object(scraper, "_is_not_logged_in", return_value=False):
+            scraper.auth_state_path = Path(directory) / "auth.json"
+            with self.assertRaisesRegex(RuntimeError, "未通过登录验证"):
+                scraper._open_search(page, "test")
+        self.assertFalse(scraper.search_verified)
+        page.context.storage_state.assert_not_called()
+
+    def test_scan_verifies_requested_keyword_before_saving_session(self):
+        scraper = XHSScraper(speed_mode=True)
+        page, modal, cards = MagicMock(), MagicMock(), MagicMock()
+        page.url = "https://www.xiaohongshu.com/search_result?keyword=test"
+        page.locator.side_effect = [modal, cards]
+        modal.first.is_visible.side_effect = [True, False]
+        cards.first.is_visible.return_value = True
+        with tempfile.TemporaryDirectory() as directory, patch.object(scraper, "_is_not_logged_in", return_value=False):
+            scraper.auth_state_path = Path(directory) / "auth.json"
+            self.assertTrue(scraper._open_search(page, "test"))
+            page.context.storage_state.assert_called_once_with(path=str(scraper.auth_state_path))
+        self.assertTrue(scraper.search_verified)
+        self.assertEqual(page.goto.call_count, 2)
+        self.assertEqual(page.goto.call_args_list[0], page.goto.call_args_list[1])
+
     def test_search_relocates_card_by_href_after_masonry_reorder(self):
         target_href = "/search_result/note-a?xsec_token=token-a"
 
