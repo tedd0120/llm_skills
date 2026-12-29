@@ -6,16 +6,21 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { featureFiles, currentState, directory, FILES, STARTUP_OLD, STARTUP_NEW, NETWORK_OLD, NETWORK_NEW } = require('../scripts/customize.cjs');
+const { UPDATE_SCHEDULER, UPDATE_RESULT, SETTINGS_CHECK, LATEST_BUTTON, CHECK_METHOD } = require('../scripts/customize.cjs');
 
 const base = new Map([
+  [FILES.renderer, Buffer.from(UPDATE_SCHEDULER + ';' + UPDATE_RESULT + "'url':'download'});")],
+  [FILES.settings, Buffer.from([SETTINGS_CHECK, LATEST_BUTTON, CHECK_METHOD].join('\n'))],
   [FILES.qwork, Buffer.from('original-qwork')], [FILES.aiMinutes, Buffer.from('original-ai-minutes')],
   [FILES.startup, Buffer.from(STARTUP_OLD)], [FILES.network, Buffer.from(NETWORK_OLD)],
   [FILES.package, Buffer.from(JSON.stringify({ main: 'dist/main.js' }))],
 ]);
 
-test('八种功能组合独立生成，重新启用恢复原文件', () => {
-  for (const proxy of [true, false]) for (const qwork of [true, false]) for (const aiMinutes of [true, false]) {
-    const files = featureFiles(file => base.get(file), { proxy, qwork, aiMinutes });
+test('十六种功能组合独立生成，重新启用恢复原文件', () => {
+  for (const autoUpdate of [true, false]) for (const proxy of [true, false])
+  for (const qwork of [true, false]) for (const aiMinutes of [true, false]) {
+    const files = featureFiles(file => base.get(file), { proxy, qwork, aiMinutes, autoUpdate });
+    for (const file of [FILES.renderer, FILES.settings]) assert.equal(files.get(file).equals(base.get(file)), autoUpdate);
     assert.equal(files.get(FILES.startup).toString(), proxy ? STARTUP_NEW : STARTUP_OLD);
     assert.equal(files.get(FILES.network).toString(), proxy ? NETWORK_NEW : NETWORK_OLD);
     if (qwork) assert.equal(files.get(FILES.qwork).toString(), 'original-qwork');
@@ -27,6 +32,47 @@ test('八种功能组合独立生成，重新启用恢复原文件', () => {
       [...qwork ? [] : ['qbot', 'deepbank'], ...aiMinutes ? [] : ['aiMinutes']]);
     else assert.deepEqual(files.get(FILES.package), base.get(FILES.package));
   }
+});
+
+test('启动、登录和解锁保留调度接口，手动检查结果只交给设置页', () => {
+  const files = featureFiles(file => base.get(file), { autoUpdate: false });
+  let result;
+  const context = {
+    sessionStorage: { removeItem: key => assert.equal(key, 'upgradeForce') },
+    _0x3e45ef: { version: '5.9.8', force_upgrade: 1 },
+    $store: { commit(key, info) { assert.equal(key, 'appUpdate/setUpdateInfo'); result = info; } },
+  };
+  vm.runInNewContext(files.get(FILES.renderer).toString(), context);
+  for (const action of ['initUpdate', 'clear', 'initUpdate', 'resetInitUpdate']) context.timeExecution[action]();
+  assert.equal(result.version, '5.9.8');
+  assert.equal(result.force_upgrade, 2);
+});
+
+test('设置页点击检查更新后每次只发送一次请求，完成或离开后释放监听', () => {
+  const files = featureFiles(file => base.get(file), { autoUpdate: false });
+  const script = files.get(FILES.settings).toString();
+  assert(!script.includes(SETTINGS_CHECK));
+  assert(script.includes('click:_0x45d24e.checkTeamsUpdate'));
+  const ipcRenderer = new EventEmitter();
+  const requests = [];
+  ipcRenderer.send = key => requests.push(key);
+  const view = vm.runInNewContext('({' + script.slice(script.indexOf('checkTeamsUpdate:')) + '})', { ipcRenderer });
+  const hooks = new EventEmitter();
+  view.$once = hooks.once.bind(hooks);
+  view.$off = hooks.off.bind(hooks);
+  view.$t = key => key;
+  const messages = [];
+  view.$message = { success: msg => messages.push(msg), error: msg => messages.push(msg) };
+  for (const key of ['update-downloaded', 'update-not-available', 'update-err', 'hook:beforeDestroy']) {
+    view.checkTeamsUpdate();
+    view.checkTeamsUpdate();
+    assert.equal(view.updateLoading, true);
+    (key === 'hook:beforeDestroy' ? hooks : ipcRenderer).emit(key);
+    assert.equal(view.updateLoading, false);
+    assert.equal(ipcRenderer.eventNames().length + hooks.eventNames().length, 0);
+  }
+  assert.deepEqual(requests, Array(4).fill('teamsUpdate'));
+  assert.deepEqual(messages, ['setting.currentlyTheLatestVersion', '检查更新失败，请稍后重试']);
 });
 
 test('AI 灵记控制器无需依赖即可返回闲置和停用状态', async () => {

@@ -10,7 +10,7 @@ node scripts/customize.cjs prepare --target 'S:\360 Teams\resources\app.asar' --
 node scripts/customize.cjs apply --target 'S:\360 Teams\resources\app.asar'
 ```
 
-开关接受 `on` 或 `off`：`--proxy`、`--qwork`、`--ai-minutes`。
+`--auto-update`、`--proxy`、`--qwork`、`--ai-minutes` 均接受 `on` 或 `off`。
 未指定的开关保持当前状态。
 `--proxy on` 让“系统默认”模式使用系统代理，实际端口由系统代理配置决定。
 `--proxy off` 恢复原版代理逻辑。
@@ -25,6 +25,27 @@ node scripts/customize.cjs prepare --target 'S:\360 Teams\resources\app.asar' --
 正常退出客户端后执行 `apply`，再启动并验收。
 `restore` 恢复最近一次安装前快照。
 恢复单项功能时，使用该功能的 `on` 开关。
+
+## 仅手动更新
+
+```powershell
+node scripts/customize.cjs prepare --target 'S:\360 Teams\resources\app.asar' --auto-update off
+```
+
+退出客户端后执行 `apply`，重新启动。恢复客户端原有更新策略时用 `--auto-update on` 准备候选包，再按相同步骤安装。
+
+5.6.6 的主界面加载 `dist/renderer/js/index.3d2097ef.js`。
+仅手动更新时，启动、登录、解锁和每小时定时检查共用的调度器保留空方法。
+手动下载完成后直接把版本说明和下载地址送入 `appUpdate/setUpdateInfo`，使用客户端原有的静默类型 2。
+这会阻止自动弹窗、延后提醒和夜间强制退出。
+
+设置页加载 `dist/renderer/js/mainSettings.8a478ba4.js`。
+打开设置不会触发检查。点击“检查更新”才发送 `teamsUpdate`，发现新版本后客户端下载或复用缓存的安装包。
+点击“立即更新”才发送 `sureUpdate`。Windows 主进程原有的退出时禁止自动安装设置保持生效。
+安装新版可能覆盖本地修改，需要重新核对构建。服务端最低版本要求仍然生效。
+
+验收时检查启动和进入设置前后的主进程日志，区分 IPC 注册与请求。
+核对手动检查结果和版本说明。保留安装包缓存，验收止于安装确认之前。
 
 ## QWork
 

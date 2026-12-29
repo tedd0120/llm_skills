@@ -12,7 +12,8 @@
 node scripts/customize.cjs init --target 'S:\360 Teams\resources\app.asar' --original-archive '<原版 app.asar>'
 ```
 
-初始化将原版复制到本 skill 状态目录，并登记当前三个功能开关。
+初始化将原版复制到本 skill 状态目录，并登记当前四个功能开关。
+已有状态缺少 `autoUpdate` 时按原版自动更新处理。
 当前支持导入原版、已验证的系统代理补丁包，以及已验证的代理加 QWork 停用包。
 既有 `360teams-proxy-repair` 备份可作为 `--original-archive` 来源。
 旧状态目录保留供核查。

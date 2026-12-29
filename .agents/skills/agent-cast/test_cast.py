@@ -5,7 +5,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 SKILL_DIR = os.path.dirname(os.path.realpath(__file__))
 if SKILL_DIR not in sys.path:
@@ -21,6 +23,10 @@ import sys
 
 mode = sys.argv[1]
 rest = sys.argv[2:]
+
+if mode == "agy":
+    print(json.dumps({"response": json.dumps({"args": rest, "cwd": os.getcwd()})}))
+    sys.exit(0)
 
 if mode == "codex":
     out_path = rest[rest.index("-o") + 1]
@@ -147,6 +153,50 @@ class CastTests(unittest.TestCase):
             except SystemExit as exc:
                 code = int(exc.code) if exc.code is not None else 0
         return code, out.getvalue(), err.getvalue()
+
+    def _agy_launch(self, folder, resume=None, prompt="核对文件"):
+        member = {"kind": "agy", "cmd": [sys.executable, self.mock_script, "agy"]}
+        env = dict(os.environ, LOCALAPPDATA=self.root)
+        with mock.patch.object(os, "environ", env), tempfile.TemporaryFile("w+", dir=self.root) as log:
+            result = cast.call_agy(
+                member, "gemini-4-neon-high", "", folder, prompt, False, resume, log, time.time() + 30
+            )
+        return json.loads(result["answer"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows WSL 共享路径")
+    def test_agy_windows_wsl_launch(self) -> None:
+        for folder, resume in [
+            (r"\\wsl$\Ubuntu\home\开发 项目", None),
+            ("//WSL.Localhost/Ubuntu/home/repo", "previous"),
+            (r"\\?\UNC\wsl$\Ubuntu\home\repo", "previous"),
+            (r"\\?\UNC\wsl.localhost\Ubuntu\home\repo", None),
+        ]:
+            with self.subTest(folder=folder):
+                result = self._agy_launch(folder, resume)
+                args = result["args"]
+                self.assertEqual(os.path.dirname(result["cwd"]), os.path.realpath(self.root))
+                self.assertFalse(os.path.exists(result["cwd"]))
+                self.assertEqual(args[args.index("--add-dir") + 1], folder)
+                self.assertIn(folder, args[args.index("-p") + 1])
+                self.assertEqual(args[args.index("--model") + 1], "gemini-4-neon-high")
+                if resume:
+                    self.assertEqual(args[args.index("--conversation") + 1], resume)
+
+    @unittest.skipUnless(os.name == "nt", "Windows WSL 共享路径")
+    def test_agy_wsl_launch_failure_cleans_up(self) -> None:
+        with mock.patch.object(cast, "_run_subprocess", side_effect=cast.Fail("启动失败")) as launch:
+            with self.assertRaises(cast.Fail):
+                self._agy_launch(r"\\wsl$\Ubuntu\repo", prompt="A" * (cast.MAX_CLI_PROMPT_BYTES + 1))
+        self.assertFalse(os.path.exists(launch.call_args.kwargs["cwd"]))
+        self.assertEqual(os.listdir(cast.tmp_dir()), [])
+
+    def test_agy_local_launch(self) -> None:
+        result = self._agy_launch(self.repo)
+        self.assertTrue(os.path.samefile(result["cwd"], self.repo))
+        self.assertNotIn("--add-dir", result["args"])
+        self.assertEqual(result["args"][result["args"].index("-p") + 1], "核对文件")
+        for path in (r"\\server\share\repo", r"\\wsl.localhost.example\share", r"C:\wsl$\repo"):
+            self.assertFalse(cast._agy_wsl_project(path))
 
     def test_readonly_codex_and_claude(self) -> None:
         self._init_git(with_commit=True)

@@ -72,6 +72,14 @@ def _trip_dates() -> set:
     return set(json.loads(path.read_text(encoding='utf-8')))
 
 
+def _leave_dates() -> dict:
+    """平台未标注的请假日期：读取本机申报的日期与假别（leave_dates.json）。"""
+    path = _state_dir() / 'leave_dates.json'
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
 def _check_env():
     """检查必需的环境变量是否已配置"""
     missing = []
@@ -173,9 +181,9 @@ def _print_detail_table(today: str, att_df: pd.DataFrame, check_month: str) -> N
     # 格式化数据
     detail_df['日期简写'] = detail_df['日期'].str[5:]  # 2026-03-02 -> 03-02
     # 时间格式: 2026-03-02 09:14:09 -> 09:14
-    detail_df['上班简写'] = detail_df['上班打卡'].str[11:16]
-    detail_df['下班简写'] = detail_df['下班打卡'].str[11:16]
-    detail_df['工时格式'] = detail_df['工时'].apply(lambda x: f"{x:.2f}h")
+    detail_df['上班简写'] = detail_df['上班打卡'].fillna('').str[11:16].replace('', '—')
+    detail_df['下班简写'] = detail_df['下班打卡'].fillna('').str[11:16].replace('', '—')
+    detail_df['工时格式'] = detail_df['工时'].apply(lambda x: f"{x:.2f}h" if pd.notna(x) else '—')
 
     # 输出表格
     border = "━" * 57
@@ -286,6 +294,16 @@ def parsed_att_date(check_month: str, em_code: Optional[str] = None, authorizati
     if filled:
         att_df.loc[att_df['日期'].isin(filled), '备注'] = '出差'
         print(f"已按本机申报标记出差：{', '.join(sorted(filled))}")
+
+    # 平台备注缺失的请假日期，按本机申报补齐假别
+    leaves = _leave_dates()
+    blank = att_df['备注'].isna() | (att_df['备注'].astype(str).str.strip() == '')
+    leave_mask = att_df['日期'].isin(leaves) & blank
+    for idx in att_df.index[leave_mask]:
+        att_df.loc[idx, '备注'] = leaves[att_df.at[idx, '日期']]
+    if leave_mask.any():
+        items = [f"{att_df.at[idx, '日期']} {att_df.at[idx, '备注']}" for idx in att_df.index[leave_mask]]
+        print(f"已按本机申报标记请假：{'、'.join(sorted(items))}")
 
     att_df['工时'] = (pd.to_datetime(att_df['下班打卡']) - pd.to_datetime(att_df['上班打卡'])).dt.total_seconds() / 3600
     att_df.loc[att_df['假期flag'] != 0, '工时'] = 0

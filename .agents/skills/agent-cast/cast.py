@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Iterator, Literal, Optional, TextIO, TypedDict
 
 try:
@@ -1077,6 +1078,16 @@ def call_claude(
     return {"answer": str(data.get("result", "")), "session": str(data.get("session_id", resume or "")), "problems": []}
 
 
+def _agy_wsl_project(folder: str) -> bool:
+    if os.name != "nt":
+        return False
+    path = os.path.normcase(folder)
+    return path.startswith((
+        "\\\\wsl$\\", "\\\\wsl.localhost\\",
+        "\\\\?\\unc\\wsl$\\", "\\\\?\\unc\\wsl.localhost\\",
+    ))
+
+
 def call_agy(
     member: MemberConfig,
     model: str,
@@ -1088,9 +1099,22 @@ def call_agy(
     log: TextIO,
     deadline: float,
 ) -> CallResult:
-    cli_prompt, temp_prompt = _prepare_cli_prompt(prompt or "", member["cmd"])
-    try:
-        args = member["cmd"] + [
+    with contextlib.ExitStack() as resources:
+        cwd = folder
+        args = list(member["cmd"])
+        if _agy_wsl_project(folder):
+            # agy 在 WSL 路径启动时会跳过 Windows 凭据库。
+            local = os.path.realpath(os.environ["LOCALAPPDATA"])
+            cwd = resources.enter_context(tempfile.TemporaryDirectory(prefix="agent-cast-agy-", dir=local))
+            args += ["--add-dir", folder]
+            prompt = (
+                f"本次任务的项目根目录是 {folder}。所有相对路径和命令均以该目录为准。"
+                "启动目录仅用于启动 CLI，请勿在其中创建或修改文件。\n\n" + (prompt or "")
+            )
+        cli_prompt, temp_prompt = _prepare_cli_prompt(prompt or "", member["cmd"])
+        if temp_prompt:
+            resources.callback(Path(temp_prompt).unlink, missing_ok=True)
+        args += [
             "-p", cli_prompt, "--output-format", "json",
             "--print-timeout", f"{max(1, int((deadline - time.time()) / 60))}m",
         ]
@@ -1105,15 +1129,12 @@ def call_agy(
         start = log.tell()
         _, stdout = _run_subprocess(
             args,
-            cwd=folder,
+            cwd=cwd,
             env=environment(member),
             stdin_data=None,
             stderr=log,
             timeout=max(1.0, deadline - time.time()) + 60,
         )
-    finally:
-        if temp_prompt and os.path.exists(temp_prompt):
-            os.remove(temp_prompt)
     data = _extract_json_object(stdout)
     if not data:
         tail = _strip_ansi(stdout).strip()[-400:] or _log_tail(log, start)

@@ -18,6 +18,7 @@ const IMPORTS = {
 const FILES = {
   qwork: 'dist/modules/qbot/index.js', aiMinutes: 'dist/aiMinutes/AiMinutesController.js',
   startup: 'dist/base/app.js', network: 'dist/tools/NetworkDiagnostics.js',
+  renderer: 'dist/renderer/js/index.3d2097ef.js', settings: 'dist/renderer/js/mainSettings.8a478ba4.js',
   package: 'package.json', integrity: 'security/integrity-manifest.json',
   loader: 'dist/teams-customization.cjs', config: 'dist/teams-customization.json',
 };
@@ -52,11 +53,54 @@ function entries(header, prefix = '') {
 function replaceOnce(bytes, before, after) {
   const text = bytes.toString();
   assert.equal(text.split(before).length, 2, '构建补丁语句无法精确匹配');
-  return Buffer.from(text.replace(before, after));
+  return Buffer.from(text.replace(before, () => after));
+}
+
+// 仅替换自动调度器。登录页、锁屏和解锁仍然使用同一组方法。
+const UPDATE_SCHEDULER = "sessionStorage['setItem'](_0x339185[_0x157ee1(0xc46)],0x1),this['timeExecution']=new _0x3aacdf()";
+const MANUAL_SCHEDULER = "sessionStorage.removeItem('upgradeForce'),this.timeExecution={initUpdate(){},clear(){},resetInitUpdate(){}}";
+// 直接交给设置页。该构建中类型 2 不会打开弹窗或安排夜间退出。
+const UPDATE_RESULT = "this['packUpdate']({..._0x3e45ef,'force_upgrade':0x2,";
+const MANUAL_RESULT = "this.$store.commit('appUpdate/setUpdateInfo',{..._0x3e45ef,'force_upgrade':0x2,";
+const SETTINGS_CHECK = "this[_0x3e7a53(0x3d8)](),";
+const LATEST_BUTTON = "'plain':'','disabled':''}},[_0x45d24e['_v']('\\x20'+_0x45d24e['_s'](_0x45d24e['$t'](_0xd94d2(0x27b)))+'\\x20')]";
+const CHECK_BUTTON = "'plain':'',loading:_0x45d24e.updateLoading},on:{click:_0x45d24e.checkTeamsUpdate}},[_0x45d24e._v('检查更新')]";
+const CHECK_METHOD = "async 'checkTeamsUpdate'(){const _0x5daa75=_0x613f85;ipcRenderer[_0x5daa75(0x1fb)](_0x422295[_0x5daa75(0x196)]);}";
+
+function checkTeamsUpdate() {
+  if (this.updateLoading) return;
+  this.updateLoading = true;
+  const finish = () => {
+    this.updateLoading = false;
+    ipcRenderer.removeListener('update-downloaded', finish);
+    ipcRenderer.removeListener('update-not-available', latest);
+    ipcRenderer.removeListener('update-err', failed);
+    this.$off('hook:beforeDestroy', finish);
+  };
+  const latest = () => { finish(); this.$message.success(this.$t('setting.currentlyTheLatestVersion')); };
+  const failed = () => { finish(); this.$message.error('检查更新失败，请稍后重试'); };
+  this.$once('hook:beforeDestroy', finish);
+  ipcRenderer.once('update-downloaded', finish);
+  ipcRenderer.once('update-not-available', latest);
+  ipcRenderer.once('update-err', failed);
+  ipcRenderer.send('teamsUpdate');
+}
+
+function updateFiles(readBase, automatic) {
+  let renderer = readBase(FILES.renderer);
+  let settings = readBase(FILES.settings);
+  if (!automatic) {
+    renderer = replaceOnce(renderer, UPDATE_SCHEDULER, MANUAL_SCHEDULER);
+    renderer = replaceOnce(renderer, UPDATE_RESULT, MANUAL_RESULT);
+    settings = replaceOnce(settings, SETTINGS_CHECK, '');
+    settings = replaceOnce(settings, LATEST_BUTTON, CHECK_BUTTON);
+    settings = replaceOnce(settings, CHECK_METHOD, 'checkTeamsUpdate:' + checkTeamsUpdate.toString());
+  }
+  return new Map([[FILES.renderer, renderer], [FILES.settings, settings]]);
 }
 
 function featureFiles(readBase, settings) {
-  const files = new Map();
+  const files = updateFiles(readBase, settings.autoUpdate);
   files.set(FILES.qwork, settings.qwork ? readBase(FILES.qwork) : asset('qwork-disabled.cjs'));
   files.set(FILES.aiMinutes, settings.aiMinutes ? readBase(FILES.aiMinutes) : asset('ai-minutes-disabled.cjs'));
   files.set(FILES.startup, settings.proxy ? replaceOnce(readBase(FILES.startup), STARTUP_OLD, STARTUP_NEW) : readBase(FILES.startup));
@@ -104,7 +148,7 @@ function initialize(target, loc, original) {
   fs.mkdirSync(loc.root, { recursive: true });
   fs.copyFileSync(original, loc.base, fs.constants.COPYFILE_EXCL);
   assert.equal(fileHash(loc.base), BASE_HASH);
-  const state = { target: path.resolve(target), base_sha256: BASE_HASH, installed_sha256: installedHash, settings: IMPORTS[installedHash] };
+  const state = { target: path.resolve(target), base_sha256: BASE_HASH, installed_sha256: installedHash, settings: { autoUpdate: true, ...IMPORTS[installedHash] } };
   save(loc.state, state);
   return state;
 }
@@ -114,6 +158,7 @@ function currentState(target, loc) {
   assert.equal(state.target.toLowerCase(), path.resolve(target).toLowerCase(), '状态属于其他安装');
   assert.equal(fileHash(target), state.installed_sha256, '程序包已更新或发生其他更改，停止覆盖');
   assert.equal(fileHash(loc.base), state.base_sha256, '原版备份校验失败');
+  state.settings = { autoUpdate: true, ...state.settings };
   return state;
 }
 
@@ -196,14 +241,15 @@ async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     target: { type: 'string' }, 'state-dir': { type: 'string' }, 'original-archive': { type: 'string' },
     proxy: { type: 'string' }, qwork: { type: 'string' }, 'ai-minutes': { type: 'string' },
+    'auto-update': { type: 'string' },
     help: { type: 'boolean' },
   } });
-  if (values.help) return console.log('customize.cjs init|status|prepare|apply|restore --target <app.asar> [--original-archive <原包>] [--proxy on|off] [--qwork on|off] [--ai-minutes on|off] [--state-dir <目录>]');
+  if (values.help) return console.log('customize.cjs init|status|prepare|apply|restore --target <app.asar> [--original-archive <原包>] [--proxy on|off] [--qwork on|off] [--ai-minutes on|off] [--auto-update on|off] [--state-dir <目录>]');
   assert(values.target && positionals.length === 1, '需要一个操作和 --target，使用 --help 查看参数');
   const target = path.resolve(values.target);
   const loc = locations(target, values['state-dir']);
   const requested = {};
-  for (const [option, key] of [['proxy', 'proxy'], ['qwork', 'qwork'], ['ai-minutes', 'aiMinutes']]) {
+  for (const [option, key] of [['proxy', 'proxy'], ['qwork', 'qwork'], ['ai-minutes', 'aiMinutes'], ['auto-update', 'autoUpdate']]) {
     if (values[option] === undefined) continue;
     assert(['on', 'off'].includes(values[option]), `${option} 仅接受 on 或 off`);
     requested[key] = values[option] === 'on';
@@ -221,5 +267,6 @@ async function main() {
   console.log(JSON.stringify({ state_dir: loc.root, ...result }, null, 2));
 }
 
-module.exports = { directory, featureFiles, currentState, FILES, STARTUP_OLD, STARTUP_NEW, NETWORK_OLD, NETWORK_NEW };
+module.exports = { directory, featureFiles, currentState, FILES, STARTUP_OLD, STARTUP_NEW, NETWORK_OLD, NETWORK_NEW,
+  UPDATE_SCHEDULER, UPDATE_RESULT, SETTINGS_CHECK, LATEST_BUTTON, CHECK_METHOD };
 if (require.main === module) main();
