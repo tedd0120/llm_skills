@@ -1,10 +1,10 @@
 # 接入新 Agent、自定义场景与二次开发
 
-配置和状态默认按以下顺序解析路径（不依赖运行时工作目录），里面不存任何密钥：
-1. 环境变量 `AGENT_CAST_CONFIG` 指定的配置文件路径
-2. 环境变量 `LLM_SKILLS_STATE_DIR` 下的 `agent-cast/config.json`
-3. 仓库根目录下的 `.local/agent-cast/config.json`
-4. 兜底 `~/.llm-skills/local/agent-cast/config.json`
+项目版与全局版默认共用 `~/.llm-skills/local/agent-cast/config.json`，写入时使用同目录的 `.cast.lock`。成员的 `model` 和 `effort` 为所有场景提供默认值。场景设置可以覆盖成员默认值，单次调用参数优先级最高。
+
+运行状态、日志、临时文件和自定义场景默认使用各自的状态目录。项目版使用仓库根目录的 `.local/agent-cast/`，全局版使用 `~/.llm-skills/local/agent-cast/`。
+
+设置 `AGENT_CAST_CONFIG` 可指定配置文件，状态目录随之切换到该文件所在目录。仅设置 `LLM_SKILLS_STATE_DIR` 时，两个版本都使用其下的 `agent-cast/` 存放配置和运行状态。
 
 ## 成员是一条启动命令，不是固定模型
 
@@ -12,7 +12,7 @@
 
 - `codex`：Codex 命令行。
 - `claude`：Claude Code 命令行。
-- `agy`：Antigravity 命令行。它的模型名自带推理深度（比如以 `-high` 结尾）。
+- `agy` 通过 `agy acp` 接入 Antigravity。已有成员只登记了 `agy` 时，脚本会自动补充 `acp` 子命令。
 - `zcode`：智谱 ZCode 命令行。它不走 ACP，每次单轮执行并取回结果；模型在 ZCode 自己的设置里选。
 - `openclaw`：OpenClaw 命令行。它的 ACP 需要后台常驻服务，因此改用无头单次运行命令；每次都是新一轮，不支持续聊。
 - `acp`：其余支持 Agent Client Protocol 的工具或你自研的 Agent。脚本内置了轻量客户端，只要启动命令能在标准输入输出上提供 ACP 服务就能直接接入。
@@ -33,9 +33,15 @@ cast.py member <名字> <codex|claude|agy|zcode|openclaw|acp> [--] <启动命令
 
 运行 `cast.py models <成员>` 可以查看该成员可选的模型和思考深度。
 
+### Antigravity
+
+用 `--to antigravity --model gemini-4-neon --effort low` 选择 Neon Low。也可以使用组合名称 `--model gemini-4-neon-low`。切换模型后，脚本根据 ACP 返回的选项校验思考深度。续聊时用 `--resume antigravity:<会话 ID>`。
+
+AGY 使用本机已配置的 MCP 服务。对于发给客户端的授权请求，只读场景允许读取、搜索、获取、思考和列目录。AGY 把 MCP 调用归为执行操作，只读场景按服务名和工具名放行 `codegraph/codegraph_explore`。`work` 场景自动批准工具请求，优先选择单次授权。只在信任的项目中使用可写场景。
+
 ## 自定义场景
 
-内置场景在 `scenes/` 目录。自己加的场景放在状态目录下的 `scenes/`（与 `config.json` 同级），这样升级 skill 时不会被覆盖；和内置场景同名时，优先使用你自己的版本。
+内置场景在技能的 `scenes/` 目录。自定义场景放在状态目录的 `scenes/` 子目录中。同名时优先使用自定义场景。
 
 文件名就是场景名（小写字母、数字、连字符），格式如下：
 

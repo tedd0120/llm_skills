@@ -52,7 +52,7 @@ mkdir -p ~/.gemini/config/skills && ln -sfn ~/.agents/skills/agent-cast ~/.gemin
 
 **1. 随时改默认设置和模型**
 
-直接跟助手说就能改，平时不指定时各工具会用自己的默认模型，厂商换代也不用折腾：
+项目版和全局版共用 `~/.llm-skills/local/agent-cast/config.json`。在任一版本调整成员或场景设置，另一份技能下次调用时就会读取新设置。模型和思考深度优先采用本次指定的值，其次是场景设置，再次是成员默认值。
 
 - “看看现在默认都是怎么安排的”
 - “以后审改动默认找 Gemini”
@@ -71,14 +71,14 @@ mkdir -p ~/.gemini/config/skills && ln -sfn ~/.agents/skills/agent-cast ~/.gemin
 
 ## 支持哪些工具
 
-只需 Python 3.9+，没有任何第三方依赖。配置、状态和日志优先写入 `LLM_SKILLS_STATE_DIR/agent-cast/` 或仓库根下的 `.local/agent-cast/`（仓库外兜底 `~/.llm-skills/local/agent-cast/`，也可用 `AGENT_CAST_CONFIG` 指定配置文件路径），里面不存密钥。
+只需 Python 3.9+，没有第三方依赖。运行状态、日志和临时文件默认分开保存。项目版使用仓库根目录的 `.local/agent-cast/`，全局版使用 `~/.llm-skills/local/agent-cast/`。自定义路径见 [配置说明](references/extend.md)。
 
-内置 15 个工具的自动识别（2026 年 12 月于 macOS 实测通过，登记在 `agents.json`）：
+自动识别的工具登记在 `agents.json` 中。
 
-- **直接调用命令行**：Codex、Claude Code、Antigravity、智谱 ZCode（需先装好桌面应用）、OpenClaw（每次新开一轮，不支持续聊）
-- **通过 ACP 协议接入**（内置轻量客户端）：Gemini CLI、Grok Build（原 Cursor）、OpenCode、Hermes Agent、pi（需另装 `pi-acp`）、DeepSeek Harness、CodeBuddy、Qwen Code、Kimi Code、MiniMax Code
+- **直接调用命令行** 包括 Codex、Claude Code、智谱 ZCode（需先装好桌面应用）、OpenClaw（每次新开一轮，不支持续聊）。
+- **通过 ACP 协议接入** 包括 Antigravity、Droid、Gemini CLI、Grok Build（原 Cursor）、OpenCode、Hermes Agent、pi（需另装 `pi-acp`）、DeepSeek Harness、CodeBuddy、Qwen Code、Kimi Code、MiniMax Code。
 
-目前在 macOS 上完整实测过全部 15 个工具；已做 Windows 与 Linux 跨平台适配并通过三端自动化测试（Windows 11 实机核验过扫描、启动与超时清理，各工具真机账号调用欢迎反馈；Windows 若无 `python3`，助手会自动改用 `python` 或 `py -3`）。
+Windows 下可用 `python` 或 `py -3` 运行脚本。Antigravity 需要支持 `agy acp` 的 CLI，模型和思考深度用 `cast.py models antigravity` 查看。
 
 ## 机制与边界（技术说明）
 
@@ -89,7 +89,7 @@ mkdir -p ~/.gemini/config/skills && ln -sfn ~/.agents/skills/agent-cast ~/.gemin
 - **防空转与防递归**：被派出的子助手禁止继续往下派；自动跳过当前正在使用的主助手；审改动（含复审）默认自动附上未提交的变更和新建文件（可用 `--no-diff` 跳过）；看方案与审改动默认最多两轮；某个工具失败后会短时间冷却避免反复撞墙。
 - **配置里不存密钥**：需要单独配置接口密钥或长期凭据时，写在自己保管的环境文件里，配置只记录文件路径。
 
-不想用了直接让助手删掉这个 skill 目录即可；想连配置一起清干净，顺便删掉 `.local/agent-cast/`（或自定义的 `AGENT_CAST_CONFIG` 目录）。
+卸载单个副本时只需删除对应的技能目录。`cast.py reset` 会清空共享配置和当前副本的运行状态。
 
 ## 协议
 

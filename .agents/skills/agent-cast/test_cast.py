@@ -25,7 +25,35 @@ mode = sys.argv[1]
 rest = sys.argv[2:]
 
 if mode == "agy":
-    print(json.dumps({"response": json.dumps({"args": rest, "cwd": os.getcwd()})}))
+    assert rest.count("acp") == 1
+    trace = {"args": rest, "cwd": os.getcwd(), "settings": []}
+    for raw in sys.stdin:
+        msg = json.loads(raw)
+        method, params = msg["method"], msg["params"]
+        if method == "initialize":
+            result = {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}}
+        elif method in ("session/new", "session/resume"):
+            trace["session"] = params
+            opts = [
+                {"id":"model", "options":[{"value":"gemini-4-neon"}]},
+                {"id":"thought_level", "options":[{"value":"high"}]},
+            ]
+            result = {"sessionId": params.get("sessionId","mock-agy"), "configOptions":opts}
+        elif method == "session/set_config_option":
+            trace["settings"].append([params["configId"],params["value"]])
+            opts[1]["options"] = [{"value":"low"},{"value":"high"}]
+            for opt in opts:
+                if opt["id"] == params["configId"]:
+                    opt["currentValue"] = params["value"]
+            result = {"configOptions":opts}
+        elif method == "session/prompt":
+            trace["prompt"] = params["prompt"][0]["text"]
+            update = {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":json.dumps(trace)}}
+            print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{"update":update}}))
+            result = {"stopReason":"end_turn"}
+        else:
+            raise AssertionError(method)
+        print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":result}),flush=True)
     sys.exit(0)
 
 if mode == "codex":
@@ -141,6 +169,52 @@ class CastTests(unittest.TestCase):
     def _add_member(self, name: str, kind: str, mode: str) -> None:
         cast.member([name, kind, "--", sys.executable, self.mock_script, mode])
 
+    def test_shared_config_and_local_state(self) -> None:
+        home = os.path.join(self.root, "home")
+        expected = os.path.join(home, ".llm-skills", "local", "agent-cast")
+        env = dict(os.environ, HOME=home, USERPROFILE=home, AGENT_CAST_CONFIG="", LLM_SKILLS_STATE_DIR="")
+        with mock.patch.object(os, "environ", env):
+            with mock.patch.object(cast, "_find_repo_root", return_value=self.repo):
+                self.assertEqual(os.path.normpath(cast.config_path()), os.path.join(expected, "config.json"))
+                self.assertEqual(cast.state_dir(), os.path.join(self.repo, ".local", "agent-cast"))
+                lock = cast.lock_path()
+                self._add_member("antigravity", "agy", "agy")
+                cast.note_success("antigravity", "antigravity:local", 1)
+            with mock.patch.object(cast, "_find_repo_root", return_value=None):
+                self.assertEqual(cast.lock_path(), lock)
+                self.assertEqual(os.path.normpath(cast.state_dir()), expected)
+                self.assertEqual(cast.load_state()["rounds"], {})
+                self.assertIn("antigravity", cast.load()["members"])
+                code, _, err = self._invoke(cast.set_scene, ["ask", "--for", "antigravity", "--effort", "low"])
+                self.assertEqual(code, 0, err)
+            with mock.patch.object(cast, "_find_repo_root", return_value=self.repo):
+                self.assertEqual(cast.load()["scenes"]["ask"]["set"]["antigravity"]["effort"], "low")
+                self.assertEqual(cast.load_state()["rounds"], {"antigravity:local": 1})
+
+    def test_config_overrides(self) -> None:
+        with mock.patch.object(os, "environ", dict(os.environ, LLM_SKILLS_STATE_DIR=self.root)):
+            self.assertEqual(cast.config_path(), self.config_file)
+            os.environ.pop("AGENT_CAST_CONFIG")
+            self.assertEqual(cast.config_path(), os.path.join(self.root, "agent-cast", "config.json"))
+            self.assertEqual(cast.state_dir(), os.path.join(self.root, "agent-cast"))
+
+    def test_member_defaults_and_agy_overrides(self) -> None:
+        config = {"members": {
+            "antigravity": {"kind": "agy", "model": "gemini-4-neon", "effort": "high"},
+            "droid": {"kind": "acp", "model": "claude-opus-5-6", "effort": "medium"},
+        }, "scenes": {}, "tested": {}}
+        for name in ("ask", "plan", "check", "review", "work"):
+            scene = cast.scene_of(name)
+            self.assertEqual(cast.how(config, scene, "antigravity"), ("gemini-4-neon", "high", True))
+            self.assertEqual(cast.how(config, scene, "droid"), ("claude-opus-5-6", "medium", True))
+        scene = cast.scene_of("ask")
+        config["scenes"]["ask"] = {"set": {"antigravity": {"effort": "medium"}}}
+        self.assertEqual(cast.how(config, scene, "antigravity"), ("gemini-4-neon", "medium", True))
+        self.assertEqual(cast.how(config, scene, "antigravity", {"model": "gemini-4-neon-low"}),
+                         ("gemini-4-neon-low", "low", True))
+        self.assertEqual(cast.how(config, scene, "antigravity", {"effort": "low"}),
+                         ("gemini-4-neon", "low", True))
+
     def _invoke(self, fn, argv):
         out, err = io.StringIO(), io.StringIO()
         code = 0
@@ -154,12 +228,15 @@ class CastTests(unittest.TestCase):
                 code = int(exc.code) if exc.code is not None else 0
         return code, out.getvalue(), err.getvalue()
 
-    def _agy_launch(self, folder, resume=None, prompt="核对文件"):
+    def _agy_launch(self, folder, resume=None, prompt="核对文件", registered=False):
         member = {"kind": "agy", "cmd": [sys.executable, self.mock_script, "agy"]}
+        if registered:
+            spec = next(s for s in cast.load_agents_registry() if s["id"] == "antigravity")
+            member["cmd"].extend(spec["args"])
         env = dict(os.environ, LOCALAPPDATA=self.root)
         with mock.patch.object(os, "environ", env), tempfile.TemporaryFile("w+", dir=self.root) as log:
             result = cast.call_agy(
-                member, "gemini-4-neon-high", "", folder, prompt, False, resume, log, time.time() + 30
+                member, "gemini-4-neon-low", "high", folder, prompt, False, resume, log, time.time() + 30
             )
         return json.loads(result["answer"])
 
@@ -177,26 +254,55 @@ class CastTests(unittest.TestCase):
                 self.assertEqual(os.path.dirname(result["cwd"]), os.path.realpath(self.root))
                 self.assertFalse(os.path.exists(result["cwd"]))
                 self.assertEqual(args[args.index("--add-dir") + 1], folder)
-                self.assertIn(folder, args[args.index("-p") + 1])
-                self.assertEqual(args[args.index("--model") + 1], "gemini-4-neon-high")
-                if resume:
-                    self.assertEqual(args[args.index("--conversation") + 1], resume)
+                self.assertEqual(result["session"]["cwd"], folder)
+                self.assertEqual(result["session"].get("sessionId"), resume)
 
     @unittest.skipUnless(os.name == "nt", "Windows WSL 共享路径")
     def test_agy_wsl_launch_failure_cleans_up(self) -> None:
-        with mock.patch.object(cast, "_run_subprocess", side_effect=cast.Fail("启动失败")) as launch:
+        with mock.patch.object(cast.subprocess, "Popen", side_effect=cast.Fail("启动失败")) as launch:
             with self.assertRaises(cast.Fail):
                 self._agy_launch(r"\\wsl$\Ubuntu\repo", prompt="A" * (cast.MAX_CLI_PROMPT_BYTES + 1))
         self.assertFalse(os.path.exists(launch.call_args.kwargs["cwd"]))
         self.assertEqual(os.listdir(cast.tmp_dir()), [])
 
     def test_agy_local_launch(self) -> None:
-        result = self._agy_launch(self.repo)
+        result = self._agy_launch(self.repo, registered=True)
         self.assertTrue(os.path.samefile(result["cwd"], self.repo))
         self.assertNotIn("--add-dir", result["args"])
-        self.assertEqual(result["args"][result["args"].index("-p") + 1], "核对文件")
+        self.assertEqual(result["prompt"], "核对文件")
+        self.assertEqual(result["settings"], [["model","gemini-4-neon"],["thought_level","low"]])
         for path in (r"\\server\share\repo", r"\\wsl.localhost.example\share", r"C:\wsl$\repo"):
             self.assertFalse(cast._agy_wsl_project(path))
+
+    def test_agy_resume_long_prompt(self) -> None:
+        prompt = "核对" * 12000
+        result = self._agy_launch(self.repo, "prior", prompt)
+        self.assertEqual(result["session"], {"cwd":self.repo, "mcpServers":[], "sessionId":"prior"})
+        self.assertEqual(result["prompt"], prompt)
+
+    def test_agy_explicit_model_effort(self) -> None:
+        self._add_member("antigravity", "agy", "agy")
+        args = ["ask", self.repo, "读取文件", "--to", "antigravity", "--effort", "low"]
+        code, out, err = self._invoke(cast.run, args + ["--model", "gemini-4-neon"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out.splitlines()[0])["settings"],
+                         [["model", "gemini-4-neon"], ["thought_level", "low"]])
+        code, _, err = self._invoke(cast.run, args + ["--model", "gemini-4-neon-high"])
+        self.assertEqual(code, 1)
+        self.assertIn("冲突", err)
+        code, out, err = self._invoke(cast.models, ["antigravity"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("gemini-4-neon", out)
+
+    def test_agy_readonly_mcp(self) -> None:
+        tool = {"name":"call_mcp_tool", "kind":"execute",
+                "rawInput":{"ServerName":"codegraph","ToolName":"codegraph_explore"}}
+        self.assertTrue(cast._acp_read_only({"kind":"agy"}, tool))
+        self.assertFalse(cast._acp_read_only({"kind":"acp"}, tool))
+        self.assertFalse(cast._acp_read_only({"kind":"agy"}, {**tool,"name":"run_command"}))
+        for key in ("ServerName","ToolName"):
+            other = {**tool, "rawInput":{**tool["rawInput"], key:"other"}}
+            self.assertFalse(cast._acp_read_only({"kind":"agy"}, other))
 
     def test_readonly_codex_and_claude(self) -> None:
         self._init_git(with_commit=True)

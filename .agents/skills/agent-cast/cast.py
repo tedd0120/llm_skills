@@ -18,7 +18,6 @@ import sys
 import tempfile
 import threading
 import time
-from pathlib import Path
 from typing import Any, Callable, Iterator, Literal, Optional, TextIO, TypedDict
 
 try:
@@ -150,6 +149,7 @@ AUTH_ERROR_RE = re.compile(
     re.I,
 )
 ACP_READ_ONLY_KINDS: frozenset[str] = frozenset({"read", "search", "fetch", "think", "list"})
+AGY_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
 VALID_KINDS: tuple[str, ...] = ("codex", "claude", "agy", "zcode", "openclaw", "acp")
 VALID_ACCESS: tuple[str, ...] = ("read", "write")
 VALID_EFFORTS: tuple[str, ...] = ("", "none", "low", "medium", "high", "xhigh", "max")
@@ -192,19 +192,21 @@ def _find_repo_root() -> Optional[str]:
 
 
 def config_path() -> str:
+    """项目版与全局版共用成员、默认模型及场景设置。"""
     explicit = os.environ.get("AGENT_CAST_CONFIG")
     if explicit:
         return os.path.expanduser(explicit)
     env_state = os.environ.get("LLM_SKILLS_STATE_DIR")
     if env_state:
         return os.path.join(os.path.expanduser(env_state), "agent-cast", "config.json")
-    repo = _find_repo_root()
-    if repo:
-        return os.path.join(repo, ".local", "agent-cast", "config.json")
     return os.path.expanduser("~/.llm-skills/local/agent-cast/config.json")
 
 
 def state_dir() -> str:
+    if not os.environ.get("AGENT_CAST_CONFIG") and not os.environ.get("LLM_SKILLS_STATE_DIR"):
+        repo = _find_repo_root()
+        if repo:
+            return os.path.join(repo, ".local", "agent-cast")
     return os.path.dirname(config_path()) or "."
 
 
@@ -213,7 +215,7 @@ def state_path() -> str:
 
 
 def lock_path() -> str:
-    return os.path.join(state_dir(), ".cast.lock")
+    return os.path.join(os.path.dirname(config_path()) or ".", ".cast.lock")
 
 
 def logs_dir() -> str:
@@ -692,8 +694,15 @@ def how(config: Config, scene: SceneSpec, name: str, once: Optional[dict[str, st
     own = ((config["scenes"].get(scene["id"]) or {}).get("set") or {}).get(name) or {}
     member = config["members"][name]
     once = once or {}
-    effort = once.get("effort") or own.get("effort") or member.get("effort") or ""
-    return once.get("model") or own.get("model") or member.get("model") or "", effort or scene["effort"], bool(effort)
+    model = once.get("model") or own.get("model") or member.get("model") or ""
+    for settings in (once, own, member):
+        if effort := settings.get("effort"):
+            return model, effort, True
+        # AGY 组合名称中的深度优先于下一层的默认值。
+        if member["kind"] == "agy" and settings.get("model"):
+            if suffix := AGY_EFFORT_SUFFIX.search(model):
+                return model, suffix.group(1), True
+    return model, scene["effort"], False
 
 
 # ---------- 目录快照 ----------
@@ -1099,54 +1108,28 @@ def call_agy(
     log: TextIO,
     deadline: float,
 ) -> CallResult:
+    """通过 AGY 的 ACP 服务处理每轮请求，兼容只登记了可执行文件的成员。"""
+    cmd = list(member["cmd"])
+    if "acp" not in cmd[1:]:
+        cmd.append("acp")
+    # AGY 同时公布组合模型 ID 和独立的模型、思考深度选项。
+    if suffix := AGY_EFFORT_SUFFIX.search(model):
+        level = suffix.group(1)
+        if member.get("firm") and effort and effort != level:
+            raise Fail(f"模型 {model} 的思考深度与指定的 {effort} 冲突", 1)
+        model, effort = model[:suffix.start()], level
+        member = {**member, "firm": True}
     with contextlib.ExitStack() as resources:
         cwd = folder
-        args = list(member["cmd"])
         if _agy_wsl_project(folder):
             # agy 在 WSL 路径启动时会跳过 Windows 凭据库。
             local = os.path.realpath(os.environ["LOCALAPPDATA"])
             cwd = resources.enter_context(tempfile.TemporaryDirectory(prefix="agent-cast-agy-", dir=local))
-            args += ["--add-dir", folder]
-            prompt = (
-                f"本次任务的项目根目录是 {folder}。所有相对路径和命令均以该目录为准。"
-                "启动目录仅用于启动 CLI，请勿在其中创建或修改文件。\n\n" + (prompt or "")
-            )
-        cli_prompt, temp_prompt = _prepare_cli_prompt(prompt or "", member["cmd"])
-        if temp_prompt:
-            resources.callback(Path(temp_prompt).unlink, missing_ok=True)
-        args += [
-            "-p", cli_prompt, "--output-format", "json",
-            "--print-timeout", f"{max(1, int((deadline - time.time()) / 60))}m",
-        ]
-        if model:
-            args += ["--model", model]
-        if effort and member.get("firm") and not re.search(r"-(low|medium|high|xhigh|max)$", model):
-            args += ["--effort", effort]
-        elif effort and not member.get("firm"):
-            log.write(f"[深度] 场景默认想要 {effort}，Antigravity 按这个模型自己的默认跑\n")
-        if resume:
-            args += ["--conversation", resume]
-        start = log.tell()
-        _, stdout = _run_subprocess(
-            args,
-            cwd=cwd,
-            env=environment(member),
-            stdin_data=None,
-            stderr=log,
-            timeout=max(1.0, deadline - time.time()) + 60,
+            cmd += ["--add-dir", folder]
+        return call_acp(
+            {**member, "cmd": cmd}, model, effort, folder, prompt, write, resume, log, deadline,
+            launch_dir=cwd,
         )
-    data = _extract_json_object(stdout)
-    if not data:
-        tail = _strip_ansi(stdout).strip()[-400:] or _log_tail(log, start)
-        needs_login = bool(AUTH_ERROR_RE.search(tail))
-        raise Fail(("它还没登录，请用户自己在终端里登录一次：" if needs_login else "Antigravity 没返回结果：") + (tail or "看进度日志"))
-    error = str(data.get("error") or "")
-    if "violation of Terms" in error or "PERMISSION_DENIED" in error:
-        raise Fail(f"Antigravity 账号被停用了：{error[:300]}。不要重试，告诉用户。")
-    if not str(data.get("response") or "").strip():
-        tail = error[:400] or _log_tail(log, start)
-        raise Fail(f"Antigravity 没给回答（{data.get('status')}）：{tail}")
-    return {"answer": str(data["response"]), "session": str(data.get("conversation_id") or resume or ""), "problems": []}
 
 
 def call_zcode(
@@ -1234,6 +1217,13 @@ def call_openclaw(
     return {"answer": str(data["final"]), "session": "", "problems": []}
 
 
+def _acp_read_only(member: MemberConfig, tool: dict[str, Any]) -> bool:
+    if member["kind"] == "agy" and tool.get("name") == "call_mcp_tool":
+        args = tool.get("rawInput") or tool.get("args") or {}
+        return args.get("ServerName") == "codegraph" and args.get("ToolName") == "codegraph_explore"
+    return str(tool.get("kind") or "").lower() in ACP_READ_ONLY_KINDS
+
+
 def call_acp(
     member: MemberConfig,
     model: str,
@@ -1244,12 +1234,14 @@ def call_acp(
     resume: Optional[str],
     log: TextIO,
     deadline: float,
+    *,
+    launch_dir: Optional[str] = None,
 ) -> CallResult:
     """轻量 ACP 客户端：完成单轮会话交互后关闭进程。"""
     start = log.tell()
     proc = subprocess.Popen(
         _normalize_launch_cmd(member["cmd"]),
-        cwd=folder,
+        cwd=launch_dir or folder,
         env=environment(member),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -1264,8 +1256,9 @@ def call_acp(
 
     def pump() -> None:
         assert proc.stdout is not None
-        for line in proc.stdout:
-            inbox.put(line)
+        with proc.stdout:
+            for line in proc.stdout:
+                inbox.put(line)
         inbox.put(None)
 
     threading.Thread(target=pump, daemon=True).start()
@@ -1297,9 +1290,8 @@ def call_acp(
                 state["parts"].append("")
         elif method == "session/request_permission":
             asked = params.get("toolCall") or {}
-            kind = str(asked.get("kind") or "").lower()
             opts = params.get("options") or []
-            if not write and kind not in ACP_READ_ONLY_KINDS:
+            if not write and not _acp_read_only(member, asked):
                 option = next((o for k in ("reject_once", "reject_always") for o in opts if o.get("kind") == k), None)
                 log.write(f"[拒绝] {asked.get('kind', '')} {asked.get('title', '')}\n")
                 log.flush()
@@ -1402,9 +1394,18 @@ def call_acp(
                     1,
                 )
             if option:
-                request("session/set_config_option", {"sessionId": session, "configId": option["id"], "value": hit[0]["value"]})
+                value = hit[0]["value"]
+                updated = request("session/set_config_option", {"sessionId": session, "configId": option["id"], "value": value})
+                if member["kind"] == "agy" and updated.get("configOptions"):
+                    # AGY 会根据所选模型重新公布可用的思考深度。
+                    opts[:] = updated["configOptions"]
+                    current = offered(what)[0]
+                    if current and current.get("currentValue", value) != value:
+                        raise Fail(f"{label}设置未生效，期望 {value}，实际为 {current['currentValue']}")
+                    info["effort"] = [c.get("value") for c in offered("effort")[1]]
             else:
                 request(older[what][0], {"sessionId": session, older[what][1]: hit[0]["value"]})
+            log.write(f"[{label}] {hit[0]['value']}\n")
 
         if prompt is None:
             return {"answer": "", "session": session, "problems": [], "info": info}
@@ -1842,18 +1843,10 @@ def models(args: list[str]) -> None:
         raise Fail(f"用法：models <成员>，现有：{'、'.join(config['members'])}", 1)
     member = config["members"][args[0]]
     program = newest(member["cmd"][0]) or member["cmd"][0]
-    if member["kind"] == "agy":
-        print("这个工具的模型名自带思考深度（结尾的 low、medium、high、xhigh）：")
-        try:
-            subprocess.run(_normalize_launch_cmd([program, "models"]), env=environment(member), timeout=60)
-        except FileNotFoundError:
-            raise Fail(f"找不到 {args[0]} 的程序：{program}，重新跑一次 setup", 1)
-        except subprocess.TimeoutExpired:
-            raise Fail(f"读取 {args[0]} 的模型列表超时，请稍后再试", 2)
-    elif member["kind"] == "acp":
+    if member["kind"] in ("agy", "acp"):
         try:
             with tempfile.TemporaryFile("w+", encoding="utf-8", dir=tmp_dir()) as log:
-                info = call_acp(
+                info = CALL[member["kind"]](
                     dict(member, cmd=[program] + member["cmd"][1:]),  # type: ignore[arg-type]
                     "", "", tmp_dir(), None, False, None, log, time.time() + 120,
                 )["info"]
